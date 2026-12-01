@@ -266,17 +266,17 @@ static void create_als(lv_obj_t* tab) {
 	}
 }
 
-static const char* yn(bool b) {
+static const char* on_off(bool b) {
 	return b ? "ON" : "off";
 }
 
 static void update_als(void) {
 	const klm_ecu_state_t* e = &s_snap.ecu;
 	lv_label_set_text_fmt(als_flags, "ALS  tune %s   switch %s   active %s   armed idle %s   %s",
-		yn(e->als_enabled), yn(e->als_switch), yn(e->als_active), yn(e->als_armed_idle),
+		on_off(e->als_enabled), on_off(e->als_switch), on_off(e->als_active), on_off(e->als_armed_idle),
 		e->als_timed_out ? "TIMED OUT" : "");
 	lv_label_set_text_fmt(launch_flags, "LAUNCH  armed %s   active %s      FLAT SHIFT %s      TC %s / %s",
-		yn(e->launch_armed), yn(e->launch_active), yn(e->flat_shift),
+		on_off(e->launch_armed), on_off(e->launch_active), on_off(e->flat_shift),
 		e->tc_enabled ? "enabled" : "disabled", e->tc_active ? "INTERVENING" : "idle");
 	tile_set(&als_time, e->als_time_left_s, "%.1f", false);
 	tile_set(&als_cut, e->als_cut_pct, "%.0f", false);
@@ -428,7 +428,7 @@ static void update_diag(void) {
 		e->fuel_cut_code, e->spark_cut_code,
 		(unsigned long)e->rx_good, (unsigned long)e->rx_crc_errors, (unsigned long)e->rx_counter_errors,
 		(unsigned long)s_snap.tx_count, (unsigned long)s_snap.tx_errors, s_snap.bus_off ? "BUS-OFF" : "",
-		yn(e->fan1), yn(e->fan2), yn(e->fuel_pump), yn(e->dfco), yn(e->table_switch),
+		on_off(e->fan1), on_off(e->fan2), on_off(e->fuel_pump), on_off(e->dfco), on_off(e->table_switch),
 		(double)e->ethanol_pct, (double)e->fuel_level_pct, (double)e->rev_limit_rpm);
 	lv_label_set_text(diag_label, text);
 }
