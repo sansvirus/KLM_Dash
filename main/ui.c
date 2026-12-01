@@ -37,7 +37,7 @@
 /* ------------------------------------------------------------------ palette */
 
 #define HEX(x) lv_color_hex(x)
-#define C_BG HEX(0x0B0D10)
+#define C_BG HEX(0x000000) /* pure black: baked dial images have black corners */
 #define C_TILE HEX(0x16191E)
 #define C_PILL HEX(0x1C1F24)
 #define C_TEXT HEX(0xFFFFFF)
@@ -432,7 +432,7 @@ static const char* gear_text(int8_t gear) {
 	return buf;
 }
 
-static void update_course(void) {
+static void update_course(bool slow) {
 	const klm_ecu_state_t* e = &s_snap.ecu;
 	const float rpm = isnan(e->rpm) ? 0 : e->rpm;
 	const float max_rpm = (isnan(e->rev_limit_rpm) || e->rev_limit_rpm < 1000) ? 8000 : e->rev_limit_rpm;
@@ -455,6 +455,9 @@ static void update_course(void) {
 	}
 	set_bg(rpm_bar, &rpm_color_cache, c, LV_PART_INDICATOR);
 
+	if (!slow) {
+		return;
+	}
 	char buf[32];
 	/* displayed rpm in 10 rpm steps */
 	fmt_value(buf, sizeof(buf), "%.0f", isnan(e->rpm) ? NAN : roundf(e->rpm / 10) * 10);
@@ -477,8 +480,13 @@ static void update_course(void) {
 #define GAUGE_SCALE 1000 /* lv_scale works in integers: every dial runs 0..1000 internally */
 
 typedef struct {
-	lv_obj_t* scale;
-	lv_obj_t* overlay; /* unpadded layer exactly over the dial: needle, hub, texts */
+	lv_obj_t* holder;  /* d x d container, takes the long press */
+	lv_obj_t* face;    /* baked image of the dial */
+	lv_draw_buf_t* face_buf;
+	bool dirty;        /* dial changed: re-bake before the next frame */
+	lv_obj_t* scale;   /* the live lv_scale, hidden once baked */
+	lv_obj_t* overlay; /* layer over the dial: needle, hub, texts */
+	lv_obj_t* ring;    /* RPM dial only: shift-light rim */
 	lv_obj_t* needle;
 	lv_point_precise_t needle_pts[2];
 	lv_obj_t* value_box;
@@ -527,7 +535,20 @@ static void gauge_create(gauge_t* g, lv_obj_t* parent, int d, bool big) {
 	g->diameter = d;
 	g->needle_cache = -1;
 
-	g->scale = lv_scale_create(parent);
+	g->holder = lv_obj_create(parent);
+	lv_obj_set_size(g->holder, d, d);
+	lv_obj_set_style_bg_opa(g->holder, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_border_width(g->holder, 0, 0);
+	lv_obj_set_style_pad_all(g->holder, 0, 0);
+	lv_obj_remove_flag(g->holder, LV_OBJ_FLAG_SCROLLABLE);
+
+	g->face = lv_image_create(g->holder);
+	lv_obj_set_pos(g->face, 0, 0);
+	lv_obj_remove_flag(g->face, LV_OBJ_FLAG_CLICKABLE);
+
+	g->scale = lv_scale_create(g->holder);
+	lv_obj_set_pos(g->scale, 0, 0);
+	lv_obj_remove_flag(g->scale, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_set_size(g->scale, d, d);
 	lv_scale_set_mode(g->scale, LV_SCALE_MODE_ROUND_INNER);
 	lv_scale_set_angle_range(g->scale, 270);
@@ -568,10 +589,9 @@ static void gauge_create(gauge_t* g, lv_obj_t* parent, int d, bool big) {
 	 * placed exactly over the dial.
 	 */
 	const int pad = d / 16;
-	g->overlay = lv_obj_create(g->scale);
+	g->overlay = lv_obj_create(g->holder);
 	lv_obj_set_size(g->overlay, d, d);
-	lv_obj_add_flag(g->overlay, LV_OBJ_FLAG_IGNORE_LAYOUT);
-	lv_obj_set_pos(g->overlay, -pad, -pad);
+	lv_obj_set_pos(g->overlay, 0, 0);
 	lv_obj_set_style_bg_opa(g->overlay, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(g->overlay, 0, 0);
 	lv_obj_set_style_pad_all(g->overlay, 0, 0);
@@ -579,7 +599,7 @@ static void gauge_create(gauge_t* g, lv_obj_t* parent, int d, bool big) {
 	lv_obj_remove_flag(g->overlay, LV_OBJ_FLAG_SCROLLABLE);
 
 	g->title = label(g->overlay, big ? &lv_font_montserrat_16 : &lv_font_montserrat_14, C_DIM, "");
-	lv_obj_align(g->title, LV_ALIGN_CENTER, 0, -d / 5);
+	lv_obj_align(g->title, LV_ALIGN_CENTER, 0, big ? -d / 5 : d / 6);
 
 	g->value_box = box(g->overlay, C_BG, 8);
 	lv_obj_set_size(g->value_box, big ? 120 : d * 5 / 9, big ? 34 : 28);
@@ -601,6 +621,40 @@ static void gauge_create(gauge_t* g, lv_obj_t* parent, int d, bool big) {
 	lv_obj_set_style_border_color(hub, NEEDLE_COLOR, 0);
 	lv_obj_remove_flag(hub, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_center(hub);
+
+	if (big) {
+		g->ring = lv_obj_create(g->overlay);
+		lv_obj_set_size(g->ring, d, d);
+		lv_obj_set_pos(g->ring, 0, 0);
+		lv_obj_set_style_bg_opa(g->ring, LV_OPA_TRANSP, 0);
+		lv_obj_set_style_radius(g->ring, LV_RADIUS_CIRCLE, 0);
+		lv_obj_set_style_border_width(g->ring, 4, 0);
+		lv_obj_set_style_border_color(g->ring, C_RPM_SHIFT, 0);
+		lv_obj_remove_flag(g->ring, LV_OBJ_FLAG_CLICKABLE);
+		lv_obj_add_flag(g->ring, LV_OBJ_FLAG_HIDDEN);
+	}
+	g->dirty = true;
+}
+
+/*
+ * Renders the static dial (rim, ticks, labels, red zone) once into an RGB565 image. Without this
+ * every needle move made LVGL redraw all ticks and labels under it (135 ms per frame measured
+ * on the Guition, 2026-12-01). Must run while the dial is on screen.
+ */
+static void gauge_bake(gauge_t* g) {
+	g->dirty = false;
+	lv_obj_remove_flag(g->scale, LV_OBJ_FLAG_HIDDEN);
+	lv_obj_update_layout(g->scale);
+	lv_draw_buf_t* buf = lv_snapshot_take(g->scale, LV_COLOR_FORMAT_RGB565);
+	if (!buf) {
+		return; /* out of memory: keep drawing the live scale */
+	}
+	lv_image_set_src(g->face, buf);
+	if (g->face_buf) {
+		lv_draw_buf_destroy(g->face_buf);
+	}
+	g->face_buf = buf;
+	lv_obj_add_flag(g->scale, LV_OBJ_FLAG_HIDDEN);
 }
 
 static void gauge_set_labels(gauge_t* g, int majors, float min, float max, const char* fmt, float divide) {
@@ -647,7 +701,7 @@ static void gauge_bind(gauge_t* g, uint8_t channel, float alarm_lo, float alarm_
 	lv_obj_set_style_text_color(g->title, HEX(CAT[c->cat].title), 0);
 	lv_obj_set_style_border_color(g->scale, HEX(CAT[c->cat].border), 0);
 	g->border_cache = lv_color_to_u32(HEX(CAT[c->cat].border));
-	lv_obj_invalidate(g->scale);
+	g->dirty = true;
 }
 
 static void gauge_needle(gauge_t* g, int32_t v) {
@@ -667,10 +721,15 @@ static void gauge_needle(gauge_t* g, int32_t v) {
 	lv_line_set_points(g->needle, g->needle_pts, 2);
 }
 
-static void gauge_update(gauge_t* g) {
+static void gauge_update_needle(gauge_t* g) {
 	const channel_t* c = channel_get(g->channel);
 	const float v = c->get(&s_snap.ecu);
 	gauge_needle(g, isnan(v) ? 0 : to_scale(c, v));
+}
+
+static void gauge_update_text(gauge_t* g) {
+	const channel_t* c = channel_get(g->channel);
+	const float v = c->get(&s_snap.ecu);
 
 	char buf[24];
 	fmt_value(buf, sizeof(buf), c->fmt, v);
@@ -679,7 +738,7 @@ static void gauge_update(gauge_t* g) {
 	tile_t probe = { .channel = g->channel, .alarm_lo = g->alarm_lo, .alarm_hi = g->alarm_hi };
 	const bool alarm = tile_alarm(&probe, v);
 	const bool flash = alarm && FLASH_SLOW;
-	set_bg(g->value_box, &g->box_cache, alarm && !flash ? C_ALARM_BG : C_BG, 0);
+	set_bg(g->value_box, &g->box_cache, alarm && !flash ? C_ALARM_BG : HEX(0x0B0D10), 0);
 	set_fg(g->value, &g->value_fg_cache, isnan(v) || !s_snap.ecu_link_ok ? C_SUBTLE : (alarm ? C_ALARM_FG : C_TEXT));
 }
 
@@ -699,13 +758,14 @@ static void create_gauges(lv_obj_t* root) {
 	const int side_x = (BOARD_LCD_H_RES - big_d) / 4;
 
 	gauge_create(&s_rpm_gauge, root, big_d, true);
-	lv_obj_align(s_rpm_gauge.scale, LV_ALIGN_CENTER, 0, 0);
+	lv_obj_align(s_rpm_gauge.holder, LV_ALIGN_CENTER, 0, 0);
 	lv_label_set_text(s_rpm_gauge.title, "x1000 tr/min");
 	lv_obj_set_style_text_color(s_rpm_gauge.title, HEX(0x85B7EB), 0);
 	lv_obj_set_style_border_color(s_rpm_gauge.scale, HEX(0x185FA5), 0);
 	s_rpm_gauge.border_cache = lv_color_to_u32(HEX(0x185FA5));
 
 	g_gear = label(s_rpm_gauge.overlay, &lv_font_montserrat_48, C_TEXT, "N");
+	lv_obj_move_to_index(s_rpm_gauge.ring, -1);
 	lv_obj_align(g_gear, LV_ALIGN_CENTER, 0, big_d / 6);
 	g_speed = s_rpm_gauge.value;
 	lv_label_set_text(g_speed, "--- km/h");
@@ -714,15 +774,15 @@ static void create_gauges(lv_obj_t* root) {
 	for (int i = 0; i < SIDE_GAUGES; i++) {
 		gauge_create(&s_gauges[i], root, side_d, false);
 		const int x = (i < 2) ? -(BOARD_LCD_H_RES / 2 - side_x) : (BOARD_LCD_H_RES / 2 - side_x);
-		lv_obj_align(s_gauges[i].scale, aligns[i], x, aligns[i] == LV_ALIGN_TOP_MID ? PAD / 2 : -PAD / 2);
+		lv_obj_align(s_gauges[i].holder, aligns[i], x, aligns[i] == LV_ALIGN_TOP_MID ? PAD / 2 : -PAD / 2);
 		const tile_cfg_t* cfg = &settings()->tiles[i];
 		gauge_bind(&s_gauges[i], cfg->channel, cfg->alarm_lo, cfg->alarm_hi);
-		lv_obj_add_flag(s_gauges[i].scale, LV_OBJ_FLAG_CLICKABLE);
-		lv_obj_add_event_cb(s_gauges[i].scale, gauge_long_press_cb, LV_EVENT_LONG_PRESSED, (void*)(uintptr_t)i);
+		lv_obj_add_flag(s_gauges[i].holder, LV_OBJ_FLAG_CLICKABLE);
+		lv_obj_add_event_cb(s_gauges[i].holder, gauge_long_press_cb, LV_EVENT_LONG_PRESSED, (void*)(uintptr_t)i);
 	}
 }
 
-static void update_gauges(void) {
+static void update_gauges(bool slow) {
 	const klm_ecu_state_t* e = &s_snap.ecu;
 	const float limit = (isnan(e->rev_limit_rpm) || e->rev_limit_rpm < 1000) ? 8000 : e->rev_limit_rpm;
 	int32_t max_k = (int32_t)ceilf(limit / 1000);
@@ -738,24 +798,45 @@ static void update_gauges(void) {
 		const int32_t red_from = (int32_t)((limit - 1000) / (max_k * 1000.0f) * GAUGE_SCALE);
 		lv_scale_section_set_range(s_rpm_gauge.sec_hi, red_from, GAUGE_SCALE);
 		lv_scale_section_set_range(s_rpm_gauge.sec_lo, GAUGE_SCALE + 1, GAUGE_SCALE + 1);
-		lv_obj_invalidate(s_rpm_gauge.scale);
+		s_rpm_gauge.dirty = true;
+	}
+	if (s_rpm_gauge.dirty) {
+		gauge_bake(&s_rpm_gauge);
+	}
+	for (int i = 0; i < SIDE_GAUGES; i++) {
+		if (s_gauges[i].dirty) {
+			gauge_bake(&s_gauges[i]);
+		}
 	}
 
 	const float rpm = isnan(e->rpm) ? 0 : e->rpm;
 	gauge_needle(&s_rpm_gauge, (int32_t)(fminf(rpm / (max_k * 1000.0f), 1) * GAUGE_SCALE));
 
-	/* Shift light / cut: the dial's rim flashes red. */
-	const bool shift = e->shift_light || e->cut_active;
-	const bool on = shift && FLASH_FAST;
-	set_border(s_rpm_gauge.scale, &s_rpm_gauge.border_cache, on ? C_RPM_SHIFT : HEX(0x185FA5));
+	for (int i = 0; i < SIDE_GAUGES; i++) {
+		gauge_update_needle(&s_gauges[i]);
+	}
 
+	/* Shift light / cut: a red rim flashes over the dial. */
+	static int8_t ring_shown = -1;
+	const int8_t ring = (e->shift_light || e->cut_active) && FLASH_FAST;
+	if (ring != ring_shown) {
+		ring_shown = ring;
+		if (ring) {
+			lv_obj_remove_flag(s_rpm_gauge.ring, LV_OBJ_FLAG_HIDDEN);
+		} else {
+			lv_obj_add_flag(s_rpm_gauge.ring, LV_OBJ_FLAG_HIDDEN);
+		}
+	}
+
+	if (!slow) {
+		return;
+	}
 	set_text(g_gear, gear_text(e->gear));
 	char buf[24];
 	fmt_value(buf, sizeof(buf), "%.0f km/h", e->speed_kph);
 	set_text(g_speed, buf);
-
 	for (int i = 0; i < SIDE_GAUGES; i++) {
-		gauge_update(&s_gauges[i]);
+		gauge_update_text(&s_gauges[i]);
 	}
 }
 
@@ -1273,18 +1354,28 @@ static void refresh_cb(lv_timer_t* t) {
 	s_tick++;
 	s_now_ms = dash_now_ms();
 	dash_state_snapshot(&s_snap, s_now_ms);
+
+	/*
+	 * Needles and the RPM bar move at 40 Hz. Digits, colours and the other pages refresh at
+	 * 10 Hz: faster is unreadable and only costs rendering time.
+	 */
+	const bool slow = (s_tick % 4) == 0;
+	const uint32_t page = lv_tabview_get_tab_active(s_tabview);
+
+	if (page == PAGE_COURSE) {
+		if (settings()->style == DASH_STYLE_GAUGES) {
+			update_gauges(slow);
+		} else {
+			update_course(slow);
+		}
+	}
+	if (!slow) {
+		return;
+	}
+
 	update_status_bar();
 	update_button_bar();
-
-	/* Only the visible page is redrawn. */
-	switch (lv_tabview_get_tab_active(s_tabview)) {
-	case PAGE_COURSE:
-		if (settings()->style == DASH_STYLE_GAUGES) {
-			update_gauges();
-		} else {
-			update_course();
-		}
-		break;
+	switch (page) {
 	case PAGE_MODES: update_modes(); break;
 	case PAGE_TEMP:
 		for (int i = 0; i < KLM_TEMP_COUNT; i++) tile_update(&t_tiles[i], true);
