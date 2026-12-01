@@ -8,7 +8,7 @@
 
 static const char* TAG = "settings";
 
-#define SETTINGS_VERSION 1
+#define SETTINGS_VERSION 2 /* v2 added style */
 #define NVS_NAMESPACE "klmdash"
 #define NVS_KEY "cfg"
 
@@ -37,6 +37,7 @@ void settings_defaults(dash_settings_t* s) {
 		set_tile(s, i, defaults[i]);
 	}
 	s->demo = false;
+	s->style = DASH_STYLE_TILES;
 }
 
 void settings_load(dash_settings_t* s) {
@@ -51,6 +52,9 @@ void settings_load(dash_settings_t* s) {
 		ESP_LOGI(TAG, "no stored settings, using defaults");
 		settings_defaults(s);
 		return;
+	}
+	if (s->style > DASH_STYLE_GAUGES) {
+		s->style = DASH_STYLE_TILES;
 	}
 	for (int i = 0; i < SETTINGS_TILE_COUNT; i++) {
 		if (s->tiles[i].channel >= CH_COUNT) {

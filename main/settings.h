@@ -19,7 +19,10 @@ typedef struct {
 	uint32_t version;
 	tile_cfg_t tiles[SETTINGS_TILE_COUNT];
 	bool demo;
+	uint8_t style; /* DASH_STYLE_*; the gauge style uses tiles[0..3] for its four side dials */
 } dash_settings_t;
+
+enum { DASH_STYLE_TILES = 0, DASH_STYLE_GAUGES = 1 };
 
 /* Loads from flash, or fills defaults when nothing valid is stored. */
 void settings_load(dash_settings_t* s);
