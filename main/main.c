@@ -1,0 +1,76 @@
+/*
+ * KLM Dash firmware, Waveshare ESP32-S3-Touch-LCD-7.
+ * Talks the KL Motorsport dash CAN protocol to an epicEFI ECU (klm_dash.md in sansvirus/epicefi_fw).
+ */
+
+#include "board.h"
+#include "can_link.h"
+#include "dash_state.h"
+#include "esp_check.h"
+#include "esp_log.h"
+#include "esp_lvgl_port.h"
+#include "klm_protocol.h"
+#include "ui.h"
+
+static const char* TAG = "klm_dash";
+
+static lv_display_t* start_lvgl(const board_t* board) {
+	const lvgl_port_cfg_t port_cfg = ESP_LVGL_PORT_INIT_CONFIG();
+	ESP_ERROR_CHECK(lvgl_port_init(&port_cfg));
+
+	const lvgl_port_display_cfg_t disp_cfg = {
+		.panel_handle = board->panel,
+		.buffer_size = BOARD_LCD_H_RES * BOARD_LCD_V_RES,
+		.double_buffer = true,
+		.hres = BOARD_LCD_H_RES,
+		.vres = BOARD_LCD_V_RES,
+		.monochrome = false,
+		.color_format = LV_COLOR_FORMAT_RGB565,
+		.rotation = {
+			.swap_xy = false,
+			.mirror_x = false,
+			.mirror_y = false,
+		},
+		.flags = {
+			.buff_dma = false,
+			.buff_spiram = true,
+			.swap_bytes = false,
+			.full_refresh = false,
+			.direct_mode = true,
+		},
+	};
+	const lvgl_port_display_rgb_cfg_t rgb_cfg = {
+		.flags = {
+			.bb_mode = true,
+			.avoid_tearing = true,
+		},
+	};
+	lv_display_t* disp = lvgl_port_add_disp_rgb(&disp_cfg, &rgb_cfg);
+
+	if (board->touch) {
+		const lvgl_port_touch_cfg_t touch_cfg = {
+			.disp = disp,
+			.handle = board->touch,
+		};
+		lvgl_port_add_touch(&touch_cfg);
+	}
+	return disp;
+}
+
+void app_main(void) {
+	ESP_LOGI(TAG, "KLM Dash, protocol %d.%d", KLM_PROTOCOL_MAJOR, KLM_PROTOCOL_MINOR);
+
+	dash_state_init();
+
+	board_t board;
+	ESP_ERROR_CHECK(board_init(&board));
+
+	start_lvgl(&board);
+	if (lvgl_port_lock(0)) {
+		ui_create();
+		lvgl_port_unlock();
+	}
+
+	/* After board_init(): the CH422G has switched GPIO19/20 from USB to the CAN transceiver. */
+	ESP_ERROR_CHECK(can_link_start(KLM_DEFAULT_BASE_ID));
+}
