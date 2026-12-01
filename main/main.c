@@ -17,7 +17,12 @@
 static const char* TAG = "klm_dash";
 
 static lv_display_t* start_lvgl(const board_t* board) {
-	const lvgl_port_cfg_t port_cfg = ESP_LVGL_PORT_INIT_CONFIG();
+	lvgl_port_cfg_t port_cfg = ESP_LVGL_PORT_INIT_CONFIG();
+	/*
+	 * The port's default stack overflowed (taskLVGL, seen on the Guition 2026-12-01): the UI
+	 * refresh, the tile editor and the sysmon overlay all run on this task.
+	 */
+	port_cfg.task_stack = 16 * 1024;
 	ESP_ERROR_CHECK(lvgl_port_init(&port_cfg));
 
 	const lvgl_port_display_cfg_t disp_cfg = {
