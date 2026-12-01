@@ -20,6 +20,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "board.h"
 #include "channels.h"
@@ -103,6 +104,41 @@ static lv_obj_t* row(lv_obj_t* parent, int w, int h, int gap) {
 	return r;
 }
 
+/*
+ * LVGL re-renders an object on every style or text write, even an identical one, and a style
+ * write also recomputes layout. Everything refreshed at 20 Hz therefore goes through these
+ * change-only setters.
+ */
+static void set_text(lv_obj_t* l, const char* text) {
+	if (strcmp(lv_label_get_text(l), text) != 0) {
+		lv_label_set_text(l, text);
+	}
+}
+
+static void set_bg(lv_obj_t* o, uint32_t* cache, lv_color_t c, lv_part_t part) {
+	const uint32_t v = lv_color_to_u32(c);
+	if (*cache != v) {
+		*cache = v;
+		lv_obj_set_style_bg_color(o, c, part);
+	}
+}
+
+static void set_fg(lv_obj_t* o, uint32_t* cache, lv_color_t c) {
+	const uint32_t v = lv_color_to_u32(c);
+	if (*cache != v) {
+		*cache = v;
+		lv_obj_set_style_text_color(o, c, 0);
+	}
+}
+
+static void set_border(lv_obj_t* o, uint32_t* cache, lv_color_t c) {
+	const uint32_t v = lv_color_to_u32(c);
+	if (*cache != v) {
+		*cache = v;
+		lv_obj_set_style_border_color(o, c, 0);
+	}
+}
+
 static void fmt_value(char* buf, size_t n, const char* fmt, float v) {
 	if (isnan(v)) {
 		snprintf(buf, n, "--");
@@ -115,10 +151,11 @@ static void fmt_value(char* buf, size_t n, const char* fmt, float v) {
 typedef struct {
 	lv_obj_t* obj;
 	lv_obj_t* text;
+	uint32_t bg_cache, fg_cache;
 } pill_t;
 
 static pill_t pill(lv_obj_t* parent, const char* text) {
-	pill_t p;
+	pill_t p = { 0 };
 	p.obj = box(parent, C_PILL, LV_RADIUS_CIRCLE);
 	lv_obj_set_size(p.obj, LV_SIZE_CONTENT, 28);
 	lv_obj_set_style_pad_hor(p.obj, 12, 0);
@@ -128,8 +165,8 @@ static pill_t pill(lv_obj_t* parent, const char* text) {
 }
 
 static void pill_set(pill_t* p, bool on, lv_color_t bg, lv_color_t fg) {
-	lv_obj_set_style_bg_color(p->obj, on ? bg : C_PILL, 0);
-	lv_obj_set_style_text_color(p->text, on ? fg : C_SUBTLE, 0);
+	set_bg(p->obj, &p->bg_cache, on ? bg : C_PILL, 0);
+	set_fg(p->text, &p->fg_cache, on ? fg : C_SUBTLE);
 }
 
 /* ------------------------------------------------------------------ tiles */
@@ -142,10 +179,13 @@ typedef struct {
 	lv_obj_t* bar;
 	uint8_t channel;
 	float alarm_lo, alarm_hi;
+	uint32_t bg_cache, border_cache, title_cache, value_cache;
+	int8_t hidden; /* -1 unknown */
 } tile_t;
 
 static tile_t tile_create(lv_obj_t* parent, int w, int h, const lv_font_t* value_font) {
 	tile_t t = { 0 };
+	t.hidden = -1;
 	t.box = box(parent, C_TILE, TILE_RADIUS);
 	lv_obj_set_size(t.box, w, h);
 	lv_obj_set_style_border_width(t.box, 2, 0);
@@ -162,7 +202,7 @@ static tile_t tile_create(lv_obj_t* parent, int w, int h, const lv_font_t* value
 	t.bar = lv_bar_create(t.box);
 	lv_obj_set_size(t.bar, LV_PCT(100), 6);
 	lv_obj_align(t.bar, LV_ALIGN_BOTTOM_MID, 0, 0);
-	lv_bar_set_range(t.bar, 0, 1000);
+	lv_bar_set_range(t.bar, 0, 100);
 	lv_obj_set_style_radius(t.bar, LV_RADIUS_CIRCLE, LV_PART_MAIN);
 	lv_obj_set_style_radius(t.bar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
 	return t;
@@ -178,6 +218,8 @@ static void tile_bind(tile_t* t, uint8_t channel, float alarm_lo, float alarm_hi
 	lv_label_set_text(t->unit, c->unit);
 	lv_obj_set_style_text_color(t->title, HEX(k->title), 0);
 	lv_obj_set_style_border_color(t->box, HEX(k->border), 0);
+	t->title_cache = lv_color_to_u32(HEX(k->title));
+	t->border_cache = lv_color_to_u32(HEX(k->border));
 	lv_obj_set_style_bg_color(t->bar, HEX(k->bar_bg), LV_PART_MAIN);
 	lv_obj_set_style_bg_color(t->bar, HEX(k->bar), LV_PART_INDICATOR);
 }
@@ -200,27 +242,34 @@ static void tile_update(tile_t* t, bool hide_if_absent) {
 	const float v = c->get(&s_snap.ecu);
 
 	if (hide_if_absent) {
-		if (isnan(v)) {
-			lv_obj_add_flag(t->box, LV_OBJ_FLAG_HIDDEN);
+		const int8_t hide = isnan(v) ? 1 : 0;
+		if (hide != t->hidden) {
+			t->hidden = hide;
+			if (hide) {
+				lv_obj_add_flag(t->box, LV_OBJ_FLAG_HIDDEN);
+			} else {
+				lv_obj_remove_flag(t->box, LV_OBJ_FLAG_HIDDEN);
+			}
+		}
+		if (hide) {
 			return;
 		}
-		lv_obj_remove_flag(t->box, LV_OBJ_FLAG_HIDDEN);
 	}
 
 	char buf[24];
 	fmt_value(buf, sizeof(buf), c->fmt, v);
-	lv_label_set_text(t->value, buf);
+	set_text(t->value, buf);
 
 	const float frac = isnan(v) ? 0 : (v - c->min) / (c->max - c->min);
-	lv_bar_set_value(t->bar, (int32_t)(fminf(fmaxf(frac, 0), 1) * 1000), LV_ANIM_OFF);
+	lv_bar_set_value(t->bar, (int32_t)(fminf(fmaxf(frac, 0), 1) * 100), LV_ANIM_OFF);
 
 	const bool alarm = tile_alarm(t, v);
 	/* An alarm tile flashes: solid red, then outlined, at 2.5 Hz. */
 	const bool flash = alarm && ((s_tick / 4) & 1);
-	lv_obj_set_style_bg_color(t->box, alarm && !flash ? C_ALARM_BG : C_TILE, 0);
-	lv_obj_set_style_border_color(t->box, alarm ? C_ALARM_BORDER : HEX(CAT[c->cat].border), 0);
-	lv_obj_set_style_text_color(t->title, alarm ? C_ALARM_FG : HEX(CAT[c->cat].title), 0);
-	lv_obj_set_style_text_color(t->value, isnan(v) || !s_snap.ecu_link_ok ? C_SUBTLE : C_TEXT, 0);
+	set_bg(t->box, &t->bg_cache, alarm && !flash ? C_ALARM_BG : C_TILE, 0);
+	set_border(t->box, &t->border_cache, alarm ? C_ALARM_BORDER : HEX(CAT[c->cat].border));
+	set_fg(t->title, &t->title_cache, alarm ? C_ALARM_FG : HEX(CAT[c->cat].title));
+	set_fg(t->value, &t->value_cache, isnan(v) || !s_snap.ecu_link_ok ? C_SUBTLE : C_TEXT);
 }
 
 /* ------------------------------------------------------------------ status bar + pages */
@@ -275,19 +324,22 @@ static void update_status_bar(void) {
 	pill_set(&st_cut, e->cut_active, C_ALARM_BG, C_ALARM_FG);
 	pill_set(&st_launch, e->launch_active || e->launch_armed, HEX(0x0C447C), HEX(0xB5D4F4));
 	pill_set(&st_als, e->als_active || e->als_switch, HEX(0x4A1B0C), HEX(0xF0997B));
-	if (s_snap.demo) {
-		lv_obj_remove_flag(st_demo.obj, LV_OBJ_FLAG_HIDDEN);
-		pill_set(&st_demo, true, HEX(0x26215C), HEX(0xCECBF6));
-	} else {
-		lv_obj_add_flag(st_demo.obj, LV_OBJ_FLAG_HIDDEN);
+	static int8_t demo_shown = -1;
+	if (demo_shown != (int8_t)s_snap.demo) {
+		demo_shown = (int8_t)s_snap.demo;
+		if (s_snap.demo) {
+			lv_obj_remove_flag(st_demo.obj, LV_OBJ_FLAG_HIDDEN);
+			pill_set(&st_demo, true, HEX(0x26215C), HEX(0xCECBF6));
+		} else {
+			lv_obj_add_flag(st_demo.obj, LV_OBJ_FLAG_HIDDEN);
+		}
 	}
 
 	const uint32_t active = lv_tabview_get_tab_active(s_tabview);
 	for (int i = 0; i < PAGE_COUNT; i++) {
-		pill_set(&s_page_pills[i], i == (int)active, HEX(0x2C2C2A), C_TEXT);
-		if (i != (int)active) {
-			lv_obj_set_style_text_color(s_page_pills[i].text, C_DIM, 0);
-		}
+		const bool on = i == (int)active;
+		set_bg(s_page_pills[i].obj, &s_page_pills[i].bg_cache, on ? HEX(0x2C2C2A) : C_PILL, 0);
+		set_fg(s_page_pills[i].text, &s_page_pills[i].fg_cache, on ? C_TEXT : C_DIM);
 	}
 }
 
@@ -363,9 +415,15 @@ static void update_course(void) {
 	const float rpm = isnan(e->rpm) ? 0 : e->rpm;
 	const float max_rpm = (isnan(e->rev_limit_rpm) || e->rev_limit_rpm < 1000) ? 8000 : e->rev_limit_rpm;
 
-	lv_bar_set_range(rpm_bar, 0, (int32_t)max_rpm);
-	lv_bar_set_value(rpm_bar, (int32_t)fminf(rpm, max_rpm), LV_ANIM_OFF);
+	static int32_t rpm_range_cache;
+	if (rpm_range_cache != (int32_t)max_rpm) {
+		rpm_range_cache = (int32_t)max_rpm;
+		lv_bar_set_range(rpm_bar, 0, rpm_range_cache);
+	}
+	/* 25 rpm steps: no visible difference, far fewer redraws of the bar */
+	lv_bar_set_value(rpm_bar, ((int32_t)fminf(rpm, max_rpm) / 25) * 25, LV_ANIM_OFF);
 
+	static uint32_t rpm_color_cache;
 	lv_color_t c = C_RPM_OK;
 	if (e->shift_light || e->cut_active) {
 		/* Shift light: the bar flashes red at 5 Hz. */
@@ -373,16 +431,17 @@ static void update_course(void) {
 	} else if (rpm > max_rpm - 1500) {
 		c = C_RPM_WARN;
 	}
-	lv_obj_set_style_bg_color(rpm_bar, c, LV_PART_INDICATOR);
+	set_bg(rpm_bar, &rpm_color_cache, c, LV_PART_INDICATOR);
 
 	char buf[32];
-	fmt_value(buf, sizeof(buf), "%.0f", e->rpm);
-	lv_label_set_text(rpm_value, buf);
+	/* displayed rpm in 10 rpm steps */
+	fmt_value(buf, sizeof(buf), "%.0f", isnan(e->rpm) ? NAN : roundf(e->rpm / 10) * 10);
+	set_text(rpm_value, buf);
 	snprintf(buf, sizeof(buf), "tr/min   limite %d", (int)max_rpm);
-	lv_label_set_text(rpm_limit, buf);
-	lv_label_set_text(gear_value, gear_text(e->gear));
+	set_text(rpm_limit, buf);
+	set_text(gear_value, gear_text(e->gear));
 	fmt_value(buf, sizeof(buf), "%.0f", e->speed_kph);
-	lv_label_set_text(speed_value, buf);
+	set_text(speed_value, buf);
 
 	for (int i = 0; i < SETTINGS_TILE_COUNT; i++) {
 		tile_update(&s_tiles[i], false);
@@ -672,10 +731,10 @@ static void create_cruise(lv_obj_t* page) {
 static void update_cruise(void) {
 	static const char* states[] = { "CRUISE OFF", "CRUISE ARME", "CRUISE ENGAGE", "CRUISE SUSPENDU" };
 	const klm_ecu_state_t* e = &s_snap.ecu;
-	lv_label_set_text(cruise_state_label, e->cruise_state < 4 ? states[e->cruise_state] : "CRUISE ?");
+	set_text(cruise_state_label, e->cruise_state < 4 ? states[e->cruise_state] : "CRUISE ?");
 	char buf[24];
 	fmt_value(buf, sizeof(buf), "%.0f km/h", e->cruise_target_kph);
-	lv_label_set_text(cruise_target_label, buf);
+	set_text(cruise_target_label, buf);
 }
 
 /* ------------------------------------------------------------------ DIAG page */
@@ -764,7 +823,7 @@ static void update_diag(void) {
 		(unsigned long)e->rx_good, (unsigned long)e->rx_crc_errors, (unsigned long)e->rx_counter_errors,
 		(unsigned long)s_snap.tx_count, (unsigned long)s_snap.tx_errors, s_snap.bus_off ? "BUS-OFF" : "",
 		on_off(e->fan1), on_off(e->fan2), on_off(e->fuel_pump), on_off(e->dfco));
-	lv_label_set_text(diag_label, text);
+	set_text(diag_label, text);
 }
 
 /* ------------------------------------------------------------------ bottom button bar */
@@ -773,6 +832,7 @@ typedef struct {
 	lv_obj_t* btn;
 	uint8_t bit;
 	uint32_t on_bg, on_fg;
+	uint32_t ring_cache;
 } toggle_t;
 
 enum { T_LAUNCH, T_ALS, T_TC, T_MAP2, T_COUNT };
@@ -854,7 +914,7 @@ static void update_button_bar(void) {
 		} else if (commanded) {
 			ring = C_WARN_FG;
 		}
-		lv_obj_set_style_border_color(s_toggles[i].btn, ring, 0);
+		set_border(s_toggles[i].btn, &s_toggles[i].ring_cache, ring);
 	}
 }
 

@@ -31,3 +31,15 @@ CONFIG_LV_FONT_MONTSERRAT_28=y
 CONFIG_LV_FONT_MONTSERRAT_36=y
 CONFIG_LV_FONT_MONTSERRAT_48=y
 CONFIG_LV_THEME_DEFAULT_DARK=y
+
+# ---- Performance (UI was sluggish with the default debug build, 2026-12-01) ----
+# -O2 instead of the default -Og debug optimisation
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+# Bigger caches: the frame buffers live in PSRAM, rendering is memory bound
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_64KB=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+# LVGL: faster refresh, and an FPS / CPU overlay to measure (bottom right)
+CONFIG_LV_DEF_REFR_PERIOD=20
+CONFIG_LV_USE_SYSMON=y
+CONFIG_LV_USE_PERF_MONITOR=y
