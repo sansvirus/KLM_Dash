@@ -1,0 +1,2 @@
+# Guition JC8048W550: apply on top of sdkconfig.defaults
+CONFIG_KLM_BOARD_GUITION_JC8048W550=y

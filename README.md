@@ -1,6 +1,11 @@
 # KLM Dash
 
-Firmware du tableau de bord KL Motorsport pour ECU epicEFI, sur **Waveshare ESP32-S3-Touch-LCD-7** (écran tactile 800×480, CAN TJA1051 intégré).
+Firmware du tableau de bord KL Motorsport pour ECU epicEFI. Deux cartes sont supportées, choisies à la compilation (`menuconfig` → KLM Dash → Display board) :
+
+| Carte | Écran | CAN | Fichier de config |
+|---|---|---|---|
+| **Waveshare ESP32-S3-Touch-LCD-7** | 7", 800×480, tactile | Transceiver TJA1051 intégré (GPIO19/20) | `sdkconfig.board.waveshare` |
+| **Guition JC8048W550** | 5", 800×480, tactile | **Transceiver externe 3,3 V** (SN65HVD230 ou équivalent) sur le connecteur P4 : broche 3 = GPIO17 (TX vers CTX), broche 4 = GPIO18 (RX vers CRX) | `sdkconfig.board.guition` |
 
 Protocole CAN : « KLM Dash » v1.0, défini dans le fork `sansvirus/epicefi_fw`, branche `feature/klm-dash-can`, fichiers `firmware/controllers/can/klm_dash.md` et `klm_dash.dbc`.
 
@@ -10,25 +15,30 @@ Protocole CAN : « KLM Dash » v1.0, défini dans le fork `sansvirus/epicefi_fw`
 |---|---|
 | `components/klm_protocol` | Décodage des 13 trames ECU → dash, encodage de la trame de commande, CRC8. En C portable, sans dépendance ESP-IDF |
 | `test/` | Tests du protocole sur PC (`make -C test`) |
-| `main/board.c` | Carte Waveshare : I2C, expandeur CH422G, écran RGB, tactile GT911 |
+| `main/board_common.c` | Écran RGB et tactile GT911, communs aux deux cartes |
+| `main/board_waveshare_lcd7.c` | Waveshare : expandeur CH422G (rétroéclairage, resets, sélection USB/CAN) |
+| `main/board_guition_5in.c` | Guition : rétroéclairage GPIO2, tactile sur GPIO19/20 |
 | `main/can_link.c` | TWAI à 500 kbit/s, réception, trame de commande à 20 Hz, récupération après bus-off |
 | `main/dash_state.c` | État partagé entre la tâche CAN et l'interface (mutex) |
 | `main/ui.c` | Interface LVGL 9 : pages COURSE, ALS / LAUNCH, TEMP, EGT, CRUISE, DIAG et barre de boutons |
 
 ## Build
 
-La CI GitHub Actions (`.github/workflows/build.yml`) lance les tests du protocole, puis compile avec ESP-IDF v5.3.2. Les binaires sont publiés en artefact.
+La CI GitHub Actions (`.github/workflows/build.yml`) lance les tests du protocole, puis compile les deux cartes avec ESP-IDF v5.3.2. Les binaires sont publiés en artefacts `klm-dash-waveshare` et `klm-dash-guition`.
 
 En local :
 
 ```bash
 make -C test                       # tests du protocole
-idf.py set-target esp32s3 build    # firmware
+idf.py -B build_waveshare -D SDKCONFIG=build_waveshare/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.board.waveshare" build
+idf.py -B build_guition   -D SDKCONFIG=build_guition/sdkconfig   -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.board.guition" build
 ```
 
 ## Flash
 
-Le CAN et l'USB natif de l'ESP32-S3 partagent GPIO19/20. Au démarrage, le firmware passe la sortie EXIO5 du CH422G en mode CAN : l'USB natif n'est alors plus utilisable. Pour flasher, passer par le port USB-UART de la carte (UART0). Si la carte ne répond pas, maintenir BOOT pendant un reset.
+Guition : port USB de la carte (pont CH340 sur UART0).
+
+Waveshare : le CAN et l'USB natif de l'ESP32-S3 partagent GPIO19/20. Au démarrage, le firmware passe la sortie EXIO5 du CH422G en mode CAN : l'USB natif n'est alors plus utilisable. Pour flasher, passer donc par le port USB-UART de la carte (UART0). Si la carte ne répond pas, maintenir BOOT pendant un reset.
 
 ## Réglages côté ECU (TunerStudio)
 
@@ -53,7 +63,9 @@ Le contour de chaque bouton indique l'état côté ECU :
 
 ## Points à valider sur la carte
 
-Ces points viennent de la doc Waveshare et de la page NuttX de la carte, mais n'ont pas encore été vérifiés sur le matériel :
+Guition : brochage et timings repris de la discussion Arduino_GFX n°532 et du fichier ESPHome `guition-esp32-jc8048w550.yaml`, concordants ; non vérifiés sur la carte. Le connecteur P4 pour le CAN vient d'un tableau de brochage publié sur le forum ESP32.
+
+Waveshare : ces points viennent de la doc Waveshare et de la page NuttX de la carte, mais n'ont pas encore été vérifiés sur le matériel :
 - les timings de l'écran (16 MHz, 4/8/8, 4/8/8, PCLK sur front descendant) ;
 - les adresses du CH422G (0x24 / 0x38) et la séquence de reset du GT911 (adresse 0x5D) ;
 - la polarité de EXIO5 (doc Waveshare : niveau haut = CAN).

@@ -1,11 +1,12 @@
+/*
+ * Waveshare ESP32-S3-Touch-LCD-7 (SKU 27078), 7in 800x480.
+ * Pins: https://docs.waveshare.com/ESP32-S3-Touch-LCD-7. Timings: NuttX board page (16 MHz, 4/8/8).
+ */
+
 #include "board.h"
 
 #include "driver/gpio.h"
-#include "driver/i2c_master.h"
 #include "esp_check.h"
-#include "esp_lcd_panel_io.h"
-#include "esp_lcd_panel_rgb.h"
-#include "esp_lcd_touch_gt911.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -14,7 +15,6 @@ static const char* TAG = "board";
 
 #define I2C_SDA_GPIO 8
 #define I2C_SCL_GPIO 9
-#define I2C_FREQ_HZ 400000
 #define TOUCH_INT_GPIO 4
 
 /*
@@ -44,7 +44,7 @@ static esp_err_t ch422g_write_outputs(uint8_t value) {
 static esp_err_t ch422g_init(void) {
 	i2c_device_config_t dev = {
 		.dev_addr_length = I2C_ADDR_BIT_LEN_7,
-		.scl_speed_hz = I2C_FREQ_HZ,
+		.scl_speed_hz = BOARD_I2C_FREQ_HZ,
 	};
 	dev.device_address = CH422G_ADDR_SYSTEM;
 	ESP_RETURN_ON_ERROR(i2c_master_bus_add_device(s_i2c_bus, &dev, &s_ch422g_sys), TAG, "ch422g sys");
@@ -79,77 +79,27 @@ esp_err_t board_set_backlight(bool on) {
 	return ch422g_write_outputs(on ? (s_exio | EXIO_DISP) : (s_exio & ~EXIO_DISP));
 }
 
-static esp_err_t lcd_init(esp_lcd_panel_handle_t* out) {
-	esp_lcd_rgb_panel_config_t cfg = {
-		.clk_src = LCD_CLK_SRC_DEFAULT,
-		.timings = {
-			.pclk_hz = 16 * 1000 * 1000,
-			.h_res = BOARD_LCD_H_RES,
-			.v_res = BOARD_LCD_V_RES,
-			.hsync_pulse_width = 4,
-			.hsync_back_porch = 8,
-			.hsync_front_porch = 8,
-			.vsync_pulse_width = 4,
-			.vsync_back_porch = 8,
-			.vsync_front_porch = 8,
-			.flags.pclk_active_neg = 1,
-		},
-		.data_width = 16,
-		.bits_per_pixel = 16,
-		.num_fbs = 2,
-		.bounce_buffer_size_px = BOARD_LCD_H_RES * 10,
-		.hsync_gpio_num = 46,
-		.vsync_gpio_num = 3,
-		.de_gpio_num = 5,
-		.pclk_gpio_num = 7,
-		.disp_gpio_num = -1,
-		/* RGB565: data0-4 = B3-B7, data5-10 = G2-G7, data11-15 = R3-R7 */
-		.data_gpio_nums = {
-			14, 38, 18, 17, 10,
-			39, 0, 45, 48, 47, 21,
-			1, 2, 42, 41, 40,
-		},
-		.flags.fb_in_psram = 1,
-	};
-
-	ESP_RETURN_ON_ERROR(esp_lcd_new_rgb_panel(&cfg, out), TAG, "rgb panel");
-	ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(*out), TAG, "panel reset");
-	ESP_RETURN_ON_ERROR(esp_lcd_panel_init(*out), TAG, "panel init");
-	return ESP_OK;
-}
-
-static esp_err_t touch_init(esp_lcd_touch_handle_t* out) {
-	esp_lcd_panel_io_handle_t io = NULL;
-	esp_lcd_panel_io_i2c_config_t io_cfg = ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
-	io_cfg.scl_speed_hz = I2C_FREQ_HZ;
-	ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_i2c(s_i2c_bus, &io_cfg, &io), TAG, "touch io");
-
-	esp_lcd_touch_config_t tp_cfg = {
-		.x_max = BOARD_LCD_H_RES,
-		.y_max = BOARD_LCD_V_RES,
-		.rst_gpio_num = GPIO_NUM_NC, /* reset is on the CH422G, done in ch422g_init() */
-		.int_gpio_num = TOUCH_INT_GPIO,
-	};
-	return esp_lcd_touch_new_i2c_gt911(io, &tp_cfg, out);
-}
-
 esp_err_t board_init(board_t* board) {
 	board->panel = NULL;
 	board->touch = NULL;
 
-	i2c_master_bus_config_t bus_cfg = {
-		.i2c_port = I2C_NUM_0,
-		.sda_io_num = I2C_SDA_GPIO,
-		.scl_io_num = I2C_SCL_GPIO,
-		.clk_source = I2C_CLK_SRC_DEFAULT,
-		.glitch_ignore_cnt = 7,
-		.flags.enable_internal_pullup = true,
-	};
-	ESP_RETURN_ON_ERROR(i2c_new_master_bus(&bus_cfg, &s_i2c_bus), TAG, "i2c bus");
+	ESP_RETURN_ON_ERROR(board_common_i2c(I2C_SDA_GPIO, I2C_SCL_GPIO, &s_i2c_bus), TAG, "i2c bus");
 	ESP_RETURN_ON_ERROR(ch422g_init(), TAG, "ch422g");
-	ESP_RETURN_ON_ERROR(lcd_init(&board->panel), TAG, "lcd");
+	static const board_rgb_pins_t pins = {
+		.hsync = 46, .vsync = 3, .de = 5, .pclk = 7,
+		.data = {
+			14, 38, 18, 17, 10,     /* B3-B7 */
+			39, 0, 45, 48, 47, 21,  /* G2-G7 */
+			1, 2, 42, 41, 40,       /* R3-R7 */
+		},
+		.pclk_hz = 16 * 1000 * 1000,
+		.hsync_pulse = 4, .hsync_back = 8, .hsync_front = 8,
+		.vsync_pulse = 4, .vsync_back = 8, .vsync_front = 8,
+		.pclk_active_neg = true,
+	};
+	ESP_RETURN_ON_ERROR(board_common_lcd(&pins, &board->panel), TAG, "lcd");
 
-	if (touch_init(&board->touch) != ESP_OK) {
+	if (board_common_touch(s_i2c_bus, TOUCH_INT_GPIO, &board->touch) != ESP_OK) {
 		ESP_LOGW(TAG, "GT911 not found, running without touch");
 		board->touch = NULL;
 	}

@@ -58,7 +58,7 @@ static lv_display_t* start_lvgl(const board_t* board) {
 }
 
 void app_main(void) {
-	ESP_LOGI(TAG, "KLM Dash, protocol %d.%d", KLM_PROTOCOL_MAJOR, KLM_PROTOCOL_MINOR);
+	ESP_LOGI(TAG, "KLM Dash on %s, protocol %d.%d", BOARD_NAME, KLM_PROTOCOL_MAJOR, KLM_PROTOCOL_MINOR);
 
 	dash_state_init();
 
@@ -71,6 +71,6 @@ void app_main(void) {
 		lvgl_port_unlock();
 	}
 
-	/* After board_init(): the CH422G has switched GPIO19/20 from USB to the CAN transceiver. */
+	/* After board_init(): on the Waveshare the CH422G has switched GPIO19/20 from USB to CAN. */
 	ESP_ERROR_CHECK(can_link_start(KLM_DEFAULT_BASE_ID));
 }

@@ -1,0 +1,15 @@
+menu "KLM Dash"
+
+choice KLM_BOARD
+    prompt "Display board"
+    default KLM_BOARD_WAVESHARE_S3_LCD7
+
+config KLM_BOARD_WAVESHARE_S3_LCD7
+    bool "Waveshare ESP32-S3-Touch-LCD-7 (7in 800x480, CAN transceiver on board)"
+
+config KLM_BOARD_GUITION_JC8048W550
+    bool "Guition JC8048W550 (5in 800x480, external CAN transceiver on P4: GPIO17 TX, GPIO18 RX)"
+
+endchoice
+
+endmenu
