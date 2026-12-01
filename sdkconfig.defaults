@@ -13,7 +13,9 @@ CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
 CONFIG_SPIRAM_RODATA=y
 
 # RGB panel: keep the frame buffers in PSRAM fed through bounce buffers in SRAM
-CONFIG_LCD_RGB_ISR_IRAM_SAFE=y
+# CONFIG_LCD_RGB_ISR_IRAM_SAFE must stay off: esp_lvgl_port registers a bounce-buffer callback
+# that is not in IRAM, and with this option the RGB driver rejects it (ESP_ERR_INVALID_ARG,
+# boot loop seen on the Guition JC8048W550, 2026-12-01).
 CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
 
 # Console on UART0 (USB-UART bridge); native USB GPIO19/20 are handed to the CAN transceiver
