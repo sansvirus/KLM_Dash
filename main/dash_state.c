@@ -1,5 +1,6 @@
 #include "dash_state.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "esp_timer.h"
@@ -16,6 +17,70 @@ static uint8_t s_tc_preset;
 static bool s_bus_off;
 static uint32_t s_tx_count;
 static uint32_t s_tx_errors;
+static bool s_demo;
+
+/* Synthetic data covering every gauge state: ranges, alarms, flags, link. */
+static void demo_fill(klm_ecu_state_t* e, uint32_t now_ms) {
+	const float t = now_ms / 1000.0f;
+	klm_state_init(e);
+
+	const float sweep = 0.5f - 0.5f * cosf(t * 0.7f);
+	e->rpm = 900 + sweep * 6900;
+	e->rev_limit_rpm = 7500;
+	e->gear = 1 + ((int)(t / 6.0f)) % 6;
+	e->speed_kph = e->rpm / 1000.0f * e->gear * 9.0f;
+	e->map_kpa = 35 + sweep * 190;
+	e->tps_pct = sweep * 100;
+	e->pedal_pct = sweep * 100;
+	e->lambda1 = 0.82f + 0.12f * sinf(t * 1.3f);
+	e->lambda2 = 0.84f + 0.11f * sinf(t * 1.1f + 0.5f);
+	e->lambda_target = 0.85f;
+	e->ign_timing_deg = 28 - sweep * 14;
+	e->oil_press_kpa = 80 + sweep * 450;
+	e->fuel_press_kpa = 380 + 20 * sinf(t);
+	e->vbatt = 13.9f - 2.2f * (sinf(t * 0.09f) > 0.9f ? 1 : 0);
+	e->boost_target_kpa = 200;
+	e->ethanol_pct = 72;
+	e->fuel_level_pct = 50 + 45 * sinf(t * 0.03f);
+	e->cut_active = e->rpm > 7450;
+	e->shift_light = e->rpm > 7000;
+	e->launch_armed = fmodf(t, 30) < 8;
+	e->launch_active = fmodf(t, 30) < 2;
+	e->als_enabled = true;
+	e->als_switch = fmodf(t, 20) < 10;
+	e->als_active = e->als_switch && sweep < 0.2f;
+	e->als_time_left_s = e->als_active ? 5 * (1 - fmodf(t, 5) / 5) : 0;
+	e->als_cut_pct = e->als_active ? 35 : 0;
+	e->als_timing_deg = e->als_active ? -20 : 0;
+	e->tc_enabled = true;
+	e->tc_active = sweep > 0.8f && e->gear <= 2;
+	e->tc_trim = 10;
+	e->fan1 = true;
+	e->fuel_pump = true;
+	e->dash_link_ok = true;
+	e->cruise_state = 0;
+
+	e->temp_c[KLM_T_CLT] = 88 + 20 * sinf(t * 0.05f);
+	e->temp_c[KLM_T_IAT] = 32 + 10 * sweep;
+	e->temp_c[KLM_T_OIL] = 105 + 10 * sinf(t * 0.04f);
+	e->temp_c[KLM_T_FUEL] = 31;
+	e->temp_c[KLM_T_AMBIENT] = 18;
+	e->temp_c[KLM_T_COMPRESSOR] = 60 + 90 * sweep;
+	e->temp_c[KLM_T_MCU] = 41;
+	for (int i = 0; i < 6; i++) {
+		e->egt_c[i] = 620 + 340 * sweep + 15 * sinf(t + i);
+	}
+
+	e->dtc_count = 1;
+	e->dtc[0] = 6052;
+	e->proto_major = KLM_PROTOCOL_MAJOR;
+	e->proto_minor = KLM_PROTOCOL_MINOR;
+	e->uptime_s = (uint16_t)t;
+	for (int i = 0; i < KLM_ECU_FRAME_COUNT; i++) {
+		e->seen[i] = true;
+		e->last_rx_ms[i] = now_ms;
+	}
+}
 
 uint32_t dash_now_ms(void) {
 	return (uint32_t)(esp_timer_get_time() / 1000);
@@ -74,8 +139,14 @@ void dash_state_set_bus_off(bool bus_off) {
 
 void dash_state_snapshot(dash_snapshot_t* out, uint32_t now_ms) {
 	LOCK();
-	out->ecu = s_ecu;
-	out->ecu_link_ok = klm_ecu_link_ok(&s_ecu, now_ms, DASH_ECU_TIMEOUT_MS);
+	if (s_demo) {
+		demo_fill(&out->ecu, now_ms);
+		out->ecu_link_ok = true;
+	} else {
+		out->ecu = s_ecu;
+		out->ecu_link_ok = klm_ecu_link_ok(&s_ecu, now_ms, DASH_ECU_TIMEOUT_MS);
+	}
+	out->demo = s_demo;
 	out->buttons = s_latched | s_held | live_pulses(now_ms);
 	out->tc_preset = s_tc_preset;
 	out->bus_off = s_bus_off;
@@ -122,4 +193,17 @@ void dash_state_set_tc_preset(uint8_t preset) {
 	LOCK();
 	s_tc_preset = preset <= 4 ? preset : 0;
 	UNLOCK();
+}
+
+void dash_state_set_demo(bool on) {
+	LOCK();
+	s_demo = on;
+	UNLOCK();
+}
+
+bool dash_state_get_demo(void) {
+	LOCK();
+	bool on = s_demo;
+	UNLOCK();
+	return on;
 }

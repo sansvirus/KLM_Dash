@@ -19,6 +19,7 @@ typedef struct {
 	uint16_t buttons;     /* what we are sending right now */
 	uint8_t tc_preset;    /* 0 = none, 1..4 */
 	bool bus_off;
+	bool demo;
 	uint32_t tx_count;
 	uint32_t tx_errors;
 } dash_snapshot_t;
@@ -39,5 +40,9 @@ bool dash_state_get_latched(uint8_t bit);
 void dash_state_set_held(uint8_t bit, bool on);      /* hold-to-activate: pit limiter */
 void dash_state_pulse(uint8_t bit, uint32_t now_ms); /* momentary: cruise buttons */
 void dash_state_set_tc_preset(uint8_t preset);
+
+/* Demo mode: the snapshot carries synthetic, animated ECU data instead of CAN data. */
+void dash_state_set_demo(bool on);
+bool dash_state_get_demo(void);
 
 uint32_t dash_now_ms(void);

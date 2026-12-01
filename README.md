@@ -20,7 +20,9 @@ Protocole CAN : « KLM Dash » v1.0, défini dans le fork `sansvirus/epicefi_fw`
 | `main/board_guition_5in.c` | Guition : rétroéclairage GPIO2, tactile sur GPIO19/20 |
 | `main/can_link.c` | TWAI à 500 kbit/s, réception, trame de commande à 20 Hz, récupération après bus-off |
 | `main/dash_state.c` | État partagé entre la tâche CAN et l'interface (mutex) |
-| `main/ui.c` | Interface LVGL 9 : pages COURSE, ALS / LAUNCH, TEMP, EGT, CRUISE, DIAG et barre de boutons |
+| `main/ui.c` | Interface LVGL 9 : pages COURSE, MODES, TEMP, EGT, CRUISE, DIAG et barre de boutons |
+| `main/channels.c` | Catalogue des 40 valeurs affichables (nom, unité, couleur, plage, seuils par défaut) |
+| `main/settings.c` | Réglages enregistrés en flash (NVS) : choix des 9 tuiles, seuils, mode démo |
 
 ## Build
 
@@ -39,6 +41,17 @@ idf.py -B build_guition   -D SDKCONFIG=build_guition/sdkconfig   -D SDKCONFIG_DE
 Guition : port USB de la carte (pont CH340 sur UART0).
 
 Waveshare : le CAN et l'USB natif de l'ESP32-S3 partagent GPIO19/20. Au démarrage, le firmware passe la sortie EXIO5 du CH422G en mode CAN : l'USB natif n'est alors plus utilisable. Pour flasher, passer donc par le port USB-UART de la carte (UART0). Si la carte ne répond pas, maintenir BOOT pendant un reset.
+
+## Utilisation
+
+- **Navigation** : touche les pastilles en haut à droite (COURSE, MODES, TEMP, EGT, CRUISE, DIAG) ou glisse latéralement.
+- **Page COURSE** : barre de régime (vert, orange à 1500 tr/min du limiteur, rouge clignotant au shift light), rapport et vitesse, puis 9 tuiles.
+- **Personnaliser une tuile** : appui long dessus. Choisis la valeur dans la liste (couleur = catégorie), règle les alarmes haute et basse (+, -, off), puis Valider. Le choix est gardé en flash.
+- **Alarme** : la tuile clignote en rouge.
+- **Mode démo** (page DIAG) : anime toutes les valeurs sans ECU, pour tester le design. Une pastille DEMO s'affiche en haut tant qu'il est actif.
+- **Tuiles par défaut** (page DIAG) : remet la disposition d'origine.
+
+Couleurs des catégories : moteur bleu, mélange violet, pressions vert-bleu, températures ambre, électrique gris, ALS corail, carburant vert.
 
 ## Réglages côté ECU (TunerStudio)
 
@@ -70,4 +83,4 @@ Waveshare : ces points viennent de la doc Waveshare et de la page NuttX de la ca
 - les adresses du CH422G (0x24 / 0x38) et la séquence de reset du GT911 (adresse 0x5D) ;
 - la polarité de EXIO5 (doc Waveshare : niveau haut = CAN).
 
-Les seuils d'alarme (eau > 105 °C, huile < 100 kPa au-dessus de 1500 tr/min, batterie < 12 V, EGT > 950 °C) sont fixés dans `ui.c` pour la V1.
+Les seuils d'alarme par défaut sont dans `channels.c` (eau > 105 °C, huile < 100 kPa au-dessus de 1500 tr/min, batterie < 12 V, EGT > 950 °C…). Ils se règlent tuile par tuile sur le dash.

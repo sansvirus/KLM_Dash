@@ -10,6 +10,8 @@
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
 #include "klm_protocol.h"
+#include "nvs_flash.h"
+#include "settings.h"
 #include "ui.h"
 
 static const char* TAG = "klm_dash";
@@ -60,7 +62,16 @@ static lv_display_t* start_lvgl(const board_t* board) {
 void app_main(void) {
 	ESP_LOGI(TAG, "KLM Dash on %s, protocol %d.%d", BOARD_NAME, KLM_PROTOCOL_MAJOR, KLM_PROTOCOL_MINOR);
 
+	esp_err_t err = nvs_flash_init();
+	if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+		ESP_ERROR_CHECK(nvs_flash_erase());
+		err = nvs_flash_init();
+	}
+	ESP_ERROR_CHECK(err);
+	settings_load(settings());
+
 	dash_state_init();
+	dash_state_set_demo(settings()->demo);
 
 	board_t board;
 	ESP_ERROR_CHECK(board_init(&board));
