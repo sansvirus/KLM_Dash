@@ -45,6 +45,4 @@ CONFIG_LV_USE_SYSMON=y
 CONFIG_LV_USE_PERF_MONITOR=y
 # Dial faces are baked to images with lv_snapshot
 CONFIG_LV_USE_SNAPSHOT=y
-# esp_lvgl_port's ESP32-S3 SIMD routines for RGB565 fills and image blits
-CONFIG_LV_DRAW_SW_ASM_CUSTOM=y
-CONFIG_LV_DRAW_SW_ASM_CUSTOM_INCLUDE="esp_lvgl_port_lv_blend.h"
+# No esp_lvgl_port SIMD: its CMakeLists compiles the assembly only for LVGL 9.1.x, we use 9.2.
