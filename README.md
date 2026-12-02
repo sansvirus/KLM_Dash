@@ -44,11 +44,11 @@ Waveshare : le CAN et l'USB natif de l'ESP32-S3 partagent GPIO19/20. Au démarra
 
 ## Utilisation
 
-- **Navigation** : touche les pastilles en haut à droite (COURSE, MODES, TEMP, EGT, CRUISE, DIAG) ou glisse latéralement.
+- **Navigation** : onglets en haut à gauche (COURSE, MODES, TEMP, EGT, CRUISE, DIAG), réagissent dès l'appui ; ou glisse latéralement. En haut à droite : état ECU (ECU OK / LIEN / ECU -- / DEMO), CEL, CUT.
 - **Page COURSE** : barre de régime (vert, orange à 1500 tr/min du limiteur, rouge clignotant au shift light), rapport et vitesse, puis 9 tuiles.
 - **Personnaliser une tuile** : appui long dessus. Choisis la valeur dans la liste (couleur = catégorie), règle les alarmes haute et basse (+, -, off), puis Valider. Le choix est gardé en flash.
 - **Alarme** : la tuile clignote en rouge.
-- **Mode démo** (page DIAG) : anime toutes les valeurs sans ECU, pour tester le design. Une pastille DEMO s'affiche en haut tant qu'il est actif.
+- **Mode démo** (page DIAG) : anime toutes les valeurs sans ECU, pour tester le design. La pastille ECU affiche DEMO tant qu'il est actif.
 - **Tuiles par défaut** (page DIAG) : remet la disposition d'origine.
 
 Couleurs des catégories : moteur bleu, mélange violet, pressions vert-bleu, températures ambre, électrique gris, ALS corail, carburant vert.
