@@ -44,12 +44,28 @@ Waveshare : le CAN et l'USB natif de l'ESP32-S3 partagent GPIO19/20. Au démarra
 
 ## Utilisation
 
-- **Navigation** : onglets en haut à gauche (COURSE, MODES, TEMP, EGT, CRUISE, DIAG), réagissent dès l'appui ; ou glisse latéralement. En haut à droite : état ECU (ECU OK / LIEN / ECU -- / DEMO), CEL, CUT.
+- **Navigation** : onglets en haut à gauche (COURSE, MODES, TEMP, EGT, CRUISE, TABLES, DIAG), réagissent dès l'appui ; ou glisse latéralement. En haut à droite : état ECU (ECU OK / LIEN / ECU -- / DEMO), CEL, CUT.
 - **Page COURSE** : barre de régime (vert, orange à 1500 tr/min du limiteur, rouge clignotant au shift light), rapport et vitesse, puis 9 tuiles.
 - **Personnaliser une tuile** : appui long dessus. Choisis la valeur dans la liste (couleur = catégorie), règle les alarmes haute et basse (+, -, off), puis Valider. Le choix est gardé en flash.
 - **Alarme** : la tuile clignote en rouge.
 - **Mode démo** (page DIAG) : anime toutes les valeurs sans ECU, pour tester le design. La pastille ECU affiche DEMO tant qu'il est actif.
 - **Tuiles par défaut** (page DIAG) : remet la disposition d'origine.
+
+### Page TABLES : édition VE / avance et autotune LTFT (protocole v1.1)
+
+- **VE / AVANCE / LTFT** : choix de la table. La première ouverture lit la table dans l'ECU (« Lecture de la table x/32 lignes », environ 1,5 s pour une 32×32).
+- La grille montre 10 colonnes × 8 lignes (charge haute en haut). Flèches : déplacer la fenêtre. **Suivre** : la fenêtre suit le moteur.
+- Contour blanc = case où tourne le moteur. Contour cyan = case choisie (touche-la). Chiffres orange = écriture envoyée, pas encore confirmée par l'ECU.
+- **+ / −** : modifie la case du **pas** affiché (VE 0,1 / 0,5 / 1 / 2 %, avance 0,25 / 0,5 / 1 / 2 °). **Zone 3x3** : applique le pas à la case et à ses 8 voisines.
+  L'effet est immédiat, en RAM. L'ECU refuse plus de 10 % (VE) ou 5 ° (avance) d'écart par écriture, et toute valeur hors limites ; la case revient alors à la valeur de l'ECU.
+- **Sauver** (avec confirmation) : demande à l'ECU d'écrire la tune en flash ; il le fait dès que c'est possible (moteur arrêté sur la plupart des MCU). Sans Sauver, tout est perdu à la coupure.
+- **LTFT** (autotune VE) : corrections apprises par l'ECU (rouge = il ajoute de l'essence, bleu = il en retire), relues toutes les 2 s.
+  - **Apprendre** : l'ECU apprend les corrections. Il faut une sonde large bande et la boucle fermée active dans l'ECU.
+  - **Corriger** : l'ECU applique les corrections apprises par-dessus la VE.
+  - **Appliquer à la VE** (moteur arrêté depuis 10 s, avec confirmation) : reporte les corrections dans la VE et les remet à zéro. Penser à **Sauver** ensuite.
+  - **Remettre à 0** : efface les corrections apprises.
+- Si TunerStudio écrit dans la tune pendant ce temps, le dash relit automatiquement ses tables.
+- En **mode démo**, la page parle à une ECU simulée (tables 16×16, apprentissage LTFT factice) : tout se teste sans ECU.
 
 Couleurs des catégories : moteur bleu, mélange violet, pressions vert-bleu, températures ambre, électrique gris, ALS corail, carburant vert.
 
@@ -68,6 +84,7 @@ Couleurs des catégories : moteur bleu, mélange violet, pressions vert-bleu, te
 | 7 à 12 | Cruise ON, SET, RES, +, −, OFF | `cruiseControl*Pin` | |
 
 - Les presets du bouton TC P1 à P4 utilisent `canBoxTracTrim1` à `canBoxTracTrim4`.
+- `KLM Dash tune access` : **Full** (édition, sauvegarde, LTFT), **Read only** (consultation) ou **Off**. Il faut le firmware ECU de la branche `feature/klm-dash-can` à partir du commit `a488f15` (protocole v1.1).
 
 Le contour de chaque bouton indique l'état côté ECU :
 - vert : l'ECU confirme ;
