@@ -7,10 +7,12 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "tune_link.h"
 
 static const char* TAG = "can";
 
-#define COMMAND_PERIOD_MS 50 /* 20 Hz, klm_dash.md section 3 */
+#define TICK_MS 10
+#define COMMAND_EVERY 5 /* command frame every 5 ticks = 50 ms, 20 Hz, klm_dash.md section 3 */
 
 static uint32_t s_base_id;
 
@@ -24,7 +26,11 @@ static void rx_task(void* arg) {
 		if (msg.extd || msg.rtr) {
 			continue;
 		}
-		dash_state_on_frame(s_base_id, msg.identifier, msg.data, msg.data_length_code, dash_now_ms());
+		if (msg.identifier == s_base_id + KLM_TUNE_REPLY) {
+			tune_link_on_reply(msg.data, msg.data_length_code);
+		} else {
+			dash_state_on_frame(s_base_id, msg.identifier, msg.data, msg.data_length_code, dash_now_ms());
+		}
 	}
 }
 
@@ -55,8 +61,13 @@ static void handle_bus_state(void) {
 static void tx_task(void* arg) {
 	(void)arg;
 	TickType_t wake = xTaskGetTickCount();
+	uint32_t n = 0;
 	for (;;) {
-		vTaskDelayUntil(&wake, pdMS_TO_TICKS(COMMAND_PERIOD_MS));
+		vTaskDelayUntil(&wake, pdMS_TO_TICKS(TICK_MS));
+		tune_link_tick(dash_now_ms());
+		if (++n % COMMAND_EVERY != 0) {
+			continue;
+		}
 		handle_bus_state();
 
 		twai_message_t msg = { 0 };
@@ -72,7 +83,7 @@ esp_err_t can_link_start(uint32_t base_id) {
 
 	twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(BOARD_CAN_TX_GPIO, BOARD_CAN_RX_GPIO, TWAI_MODE_NORMAL);
 	g.rx_queue_len = 64;
-	g.tx_queue_len = 4;
+	g.tx_queue_len = 8;
 	twai_timing_config_t t = TWAI_TIMING_CONFIG_500KBITS();
 	twai_filter_config_t f = TWAI_FILTER_CONFIG_ACCEPT_ALL();
 

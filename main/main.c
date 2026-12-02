@@ -6,6 +6,7 @@
 #include "board.h"
 #include "can_link.h"
 #include "dash_state.h"
+#include "tune_link.h"
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
@@ -76,6 +77,7 @@ void app_main(void) {
 	settings_load(settings());
 
 	dash_state_init();
+	tune_link_init(KLM_DEFAULT_BASE_ID); /* before the UI: demo snapshots use the simulator */
 	dash_state_set_demo(settings()->demo);
 
 	board_t board;

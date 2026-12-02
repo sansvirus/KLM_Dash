@@ -6,6 +6,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "tune_link.h"
 
 static SemaphoreHandle_t s_lock;
 static klm_ecu_state_t s_ecu;
@@ -80,6 +81,7 @@ static void demo_fill(klm_ecu_state_t* e, uint32_t now_ms) {
 		e->seen[i] = true;
 		e->last_rx_ms[i] = now_ms;
 	}
+	tune_link_demo_status(e);
 }
 
 uint32_t dash_now_ms(void) {
@@ -206,4 +208,12 @@ bool dash_state_get_demo(void) {
 	bool on = s_demo;
 	UNLOCK();
 	return on;
+}
+
+uint8_t dash_state_ts_write_counter(bool* valid) {
+	LOCK();
+	const uint8_t c = s_ecu.ts_write_counter;
+	*valid = s_ecu.seen[KLM_TUNE_STATUS];
+	UNLOCK();
+	return c;
 }

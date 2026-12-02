@@ -20,7 +20,7 @@ extern "C" {
 
 #define KLM_DEFAULT_BASE_ID 0x640u
 #define KLM_PROTOCOL_MAJOR 1
-#define KLM_PROTOCOL_MINOR 0
+#define KLM_PROTOCOL_MINOR 1
 
 /* Frame offsets from the base ID (klm_dash.md section 2 and 3). */
 enum {
@@ -37,8 +37,11 @@ enum {
 	KLM_TEMP_C = 0x0A,
 	KLM_DTC = 0x0B,
 	KLM_IDENT = 0x0C,
-	KLM_ECU_FRAME_COUNT = 0x0D,
+	KLM_TUNE_STATUS = 0x0D, /* v1.1, section 7 */
+	KLM_ECU_FRAME_COUNT = 0x0E,
+	KLM_TUNE_REPLY = 0x0E,   /* v1.1, on demand, decoded by klm_tune.c */
 	KLM_COMMAND = 0x10,
+	KLM_TUNE_REQUEST = 0x11, /* v1.1, dash -> ECU */
 };
 
 /* Temperatures, indexes into klm_ecu_state_t.temp (frames TEMP_A, TEMP_B, TEMP_C). */
@@ -137,6 +140,18 @@ typedef struct {
 	uint8_t proto_minor;
 	uint32_t fw_version;
 	uint16_t uptime_s;
+
+	/* B+0x0D, 10 Hz, v1.1 table service state */
+	float ve_load;      /* current VE Y-axis value, NAN if absent */
+	float ign_load;     /* current ignition Y-axis value */
+	bool ltft_learn;
+	bool ltft_correct;
+	bool burn_pending;
+	bool tune_write_allowed;
+	bool ltft_present;
+	bool stopped_10s;
+	uint8_t tune_access;      /* 0 full, 1 read only, 2 off */
+	uint8_t ts_write_counter; /* changes when TunerStudio writes the tune */
 
 	/* Bookkeeping */
 	uint32_t last_rx_ms[KLM_ECU_FRAME_COUNT];

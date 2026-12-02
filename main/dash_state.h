@@ -46,3 +46,6 @@ void dash_state_set_demo(bool on);
 bool dash_state_get_demo(void);
 
 uint32_t dash_now_ms(void);
+
+/* TunerStudio write counter from the B+0x0D frame; valid once that frame has been seen. */
+uint8_t dash_state_ts_write_counter(bool* valid);

@@ -2,13 +2,13 @@
  * KLM Dash UI v3, 800x480, LVGL 9.
  *
  *  +-------------------------------------------------------------------+
- *  | page tabs: COURSE MODES TEMP EGT CRUISE DIAG  |  ECU  CEL  CUT     |  56 px
+ *  | tabs: COURSE MODES TEMP EGT CRUISE TABLES DIAG |  ECU  CEL  CUT    |  56 px
  *  +-------------------------------------------------------------------+
  *  | COURSE: [=========== RPM bar ===========]  [ gear / speed ]       |
  *  |         [tile][tile][tile]                                        |  360 px
  *  |         [tile][tile][tile]   9 tiles, long press = choose value   |
  *  |         [tile][tile][tile]                                        |
- *  |  other pages: MODES, TEMP, EGT, CRUISE, DIAG (swipe or pills)     |
+ *  |  other pages: MODES, TEMP, EGT, CRUISE, TABLES, DIAG (swipe/tabs)  |
  *  +-------------------------------------------------------------------+
  *  | LAUNCH | ALS | TC | TC Px | MAP 2 | PIT (hold)                    |  64 px
  *  +-------------------------------------------------------------------+
@@ -27,6 +27,7 @@
 #include "dash_state.h"
 #include "lvgl.h"
 #include "settings.h"
+#include "ui_tables.h"
 
 #define STATUS_H 56
 #define BAR_H 64
@@ -278,16 +279,16 @@ static void tile_update(tile_t* t, bool hide_if_absent) {
 /* ------------------------------------------------------------------ status bar + pages */
 
 static lv_obj_t* s_tabview;
-enum { PAGE_COURSE, PAGE_MODES, PAGE_TEMP, PAGE_EGT, PAGE_CRUISE, PAGE_DIAG, PAGE_COUNT };
-static const char* PAGE_NAMES[PAGE_COUNT] = { "COURSE", "MODES", "TEMP", "EGT", "CRUISE", "DIAG" };
+enum { PAGE_COURSE, PAGE_MODES, PAGE_TEMP, PAGE_EGT, PAGE_CRUISE, PAGE_TABLES, PAGE_DIAG, PAGE_COUNT };
+static const char* PAGE_NAMES[PAGE_COUNT] = { "COURSE", "MODES", "TEMP", "EGT", "CRUISE", "TABLES", "DIAG" };
 
 /*
- * Top bar: page tabs on the left, as one segmented strip of large targets (about 88 x 46 px,
+ * Top bar: page tabs on the left, as one segmented strip of large targets (about 76 x 46 px,
  * reacting on press so a finger sliding in a moving car still switches); ECU state and the two
  * alerts that matter while driving on the right. LAUNCH / ALS state lives on their own buttons
  * in the bottom bar (ring colour), so it is not repeated here.
  */
-#define TAB_W 88
+#define TAB_W 76
 #define TAB_H 46
 #define TAB_ACTIVE_BG HEX(0x185FA5)
 
@@ -344,7 +345,7 @@ static void create_status_bar(lv_obj_t* scr) {
 	lv_obj_set_height(spacer, 1);
 	lv_obj_set_flex_grow(spacer, 1);
 
-	st_ecu = status_pill(bar, "ECU", 92);
+	st_ecu = status_pill(bar, "ECU", 84);
 	st_cel = status_pill(bar, "CEL", 56);
 	st_cut = status_pill(bar, "CUT", 56);
 }
@@ -989,6 +990,7 @@ static void refresh_cb(lv_timer_t* t) {
 		for (int i = 0; i < KLM_EGT_COUNT; i++) tile_update(&e_tiles[i], true);
 		break;
 	case PAGE_CRUISE: update_cruise(); break;
+	case PAGE_TABLES: ui_tables_update(&s_snap, s_now_ms); break;
 	case PAGE_DIAG: update_diag(); break;
 	default: break;
 	}
@@ -1019,6 +1021,7 @@ void ui_create(void) {
 	create_temps(add_page(PAGE_NAMES[PAGE_TEMP]));
 	create_egt(add_page(PAGE_NAMES[PAGE_EGT]));
 	create_cruise(add_page(PAGE_NAMES[PAGE_CRUISE]));
+	ui_tables_create(add_page(PAGE_NAMES[PAGE_TABLES]), PAGE_H);
 	create_diag(add_page(PAGE_NAMES[PAGE_DIAG]));
 
 	create_status_bar(scr);
