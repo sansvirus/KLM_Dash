@@ -50,7 +50,6 @@ Waveshare : le CAN et l'USB natif de l'ESP32-S3 partagent GPIO19/20. Au démarra
 - **Alarme** : la tuile clignote en rouge.
 - **Mode démo** (page DIAG) : anime toutes les valeurs sans ECU, pour tester le design. Une pastille DEMO s'affiche en haut tant qu'il est actif.
 - **Tuiles par défaut** (page DIAG) : remet la disposition d'origine.
-- **Style** (page DIAG) : bascule la page COURSE entre « Tuiles » (barre de régime et 9 tuiles) et « Aiguilles » (grand compte-tours à aiguille avec rapport et vitesse, et 4 cadrans). Les 4 cadrans affichent les valeurs des tuiles 1 à 4 ; appui long sur un cadran pour le changer. La zone rouge d'un cadran suit ses seuils d'alarme.
 
 Couleurs des catégories : moteur bleu, mélange violet, pressions vert-bleu, températures ambre, électrique gris, ALS corail, carburant vert.
 

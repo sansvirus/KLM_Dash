@@ -19,7 +19,7 @@ typedef struct {
 	uint32_t version;
 	tile_cfg_t tiles[SETTINGS_TILE_COUNT];
 	bool demo;
-	uint8_t style; /* DASH_STYLE_*; the gauge style uses tiles[0..3] for its four side dials */
+	uint8_t style; /* unused since the gauge style was dropped (2026-12-02); kept for the NVS blob layout */
 } dash_settings_t;
 
 enum { DASH_STYLE_TILES = 0, DASH_STYLE_GAUGES = 1 };
