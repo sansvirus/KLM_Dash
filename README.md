@@ -48,9 +48,9 @@ Waveshare : le CAN et l'USB natif de l'ESP32-S3 partagent GPIO19/20. Au démarra
 - **Page COURSE** : grille de 6 × 4 cases. Par défaut : barre de régime (vert, orange à 1500 tr/min du limiteur, rouge clignotant au shift light), rapport et vitesse, puis 9 tuiles.
 - **Modifier la page COURSE** : appui long sur une tuile (pas sur un bouton), ou page DIAG > « Modifier COURSE ». En mode édition :
   - **glisser** une tuile la déplace ; elle se cale sur la grille, et revient à sa place si elle chevauche une autre ;
-  - **toucher** une tuile ouvre ses réglages : valeur ou action, largeur et hauteur en cases, alarmes (valeurs), Suppr. ;
+  - **toucher** une tuile ouvre ses réglages : choix par catégorie (pastilles en haut, grille de choix dessous), **Texte** (11 caractères, clavier à l'écran, « Auto » = nom d'origine), largeur et hauteur en cases, alarmes (valeurs), puis **Valider**, Annuler ou Suppr. ;
   - barre du haut : **+ Valeur**, **+ Bouton**, **+ RPM**, **+ Rapport**, **Defaut** (disposition d'origine), **Fini** ;
-  - **toucher un bouton de la barre du bas** permet de changer son action.
+  - **toucher un bouton de la barre du bas** ouvre le même écran : action, texte, puis **Valider** (ou Vider).
   Tout est gardé en flash. Une disposition de l'ancienne version (9 tuiles) est reprise automatiquement.
 - **Actions des boutons** (barre du bas et boutons-tuiles) :
   - fonctions du dash : LAUNCH, ALS, TC, MAP 2, TC P- (presets 1 à 4), PIT 1 à 3 (maintenir), cruise ;
