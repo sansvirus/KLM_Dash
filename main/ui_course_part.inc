@@ -854,7 +854,7 @@ static void open_bar_panel(int slot) {
 	s_panel_item.type = ITEM_BUTTON;
 	s_panel_item.id = settings()->bar[slot];
 	memcpy(s_panel_item.label, settings()->bar_label[slot], LAYOUT_LABEL_LEN);
-	char title[32];
+	char title[48];
 	snprintf(title, sizeof(title), "Bouton %d de la barre du bas", slot + 1);
 	build_panel(title);
 }
