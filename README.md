@@ -45,11 +45,19 @@ Waveshare : le CAN et l'USB natif de l'ESP32-S3 partagent GPIO19/20. Au démarra
 ## Utilisation
 
 - **Navigation** : onglets en haut à gauche (COURSE, MODES, TEMP, EGT, CRUISE, TABLES, DIAG), réagissent dès l'appui ; ou glisse latéralement. En haut à droite : état ECU (ECU OK / LIEN / ECU -- / DEMO), CEL, CUT.
-- **Page COURSE** : barre de régime (vert, orange à 1500 tr/min du limiteur, rouge clignotant au shift light), rapport et vitesse, puis 9 tuiles.
-- **Personnaliser une tuile** : appui long dessus. Choisis la valeur dans la liste (couleur = catégorie), règle les alarmes haute et basse (+, -, off), puis Valider. Le choix est gardé en flash.
+- **Page COURSE** : grille de 6 × 4 cases. Par défaut : barre de régime (vert, orange à 1500 tr/min du limiteur, rouge clignotant au shift light), rapport et vitesse, puis 9 tuiles.
+- **Modifier la page COURSE** : appui long sur une tuile (pas sur un bouton), ou page DIAG > « Modifier COURSE ». En mode édition :
+  - **glisser** une tuile la déplace ; elle se cale sur la grille, et revient à sa place si elle chevauche une autre ;
+  - **toucher** une tuile ouvre ses réglages : valeur ou action, largeur et hauteur en cases, alarmes (valeurs), Suppr. ;
+  - barre du haut : **+ Valeur**, **+ Bouton**, **+ RPM**, **+ Rapport**, **Defaut** (disposition d'origine), **Fini** ;
+  - **toucher un bouton de la barre du bas** permet de changer son action.
+  Tout est gardé en flash. Une disposition de l'ancienne version (9 tuiles) est reprise automatiquement.
+- **Actions des boutons** (barre du bas et boutons-tuiles) :
+  - fonctions du dash : LAUNCH, ALS, TC, MAP 2, TC P- (presets 1 à 4), PIT 1 à 3 (maintenir), cruise ;
+  - commandes **button box** de l'ECU (protocole v1.2) : trim TC + / − / 0 / presets, trim lambda, maps ETB 1–4, toggles CAN 1–16, blends VE / IGN / AFR / boost, commandes Lua 1–4, clavier CAN, RAZ des trips.
+  Le bouton s'allume selon l'état renvoyé par l'ECU (toggles, blends, map ETB) et affiche la valeur concernée (trim lambda, map ETB, trim TC). Arrêt moteur, reboot et RAZ des compteurs totaux ne sont jamais proposés, et l'ECU les refuse de toute façon.
 - **Alarme** : la tuile clignote en rouge.
 - **Mode démo** (page DIAG) : anime toutes les valeurs sans ECU, pour tester le design. La pastille ECU affiche DEMO tant qu'il est actif.
-- **Tuiles par défaut** (page DIAG) : remet la disposition d'origine.
 
 ### Page TABLES : édition VE / avance et autotune LTFT (protocole v1.1)
 
@@ -85,6 +93,7 @@ Couleurs des catégories : moteur bleu, mélange violet, pressions vert-bleu, te
 
 - Les presets du bouton TC P1 à P4 utilisent `canBoxTracTrim1` à `canBoxTracTrim4`.
 - `KLM Dash tune access` : **Full** (édition, sauvegarde, LTFT), **Read only** (consultation) ou **Off**. Il faut le firmware ECU de la branche `feature/klm-dash-can` à partir du commit `a488f15` (protocole v1.1).
+- Les commandes button box (protocole v1.2) demandent le firmware ECU à partir du commit `1afbc90`. Les toggles CAN 1–16 et les bits du clavier ne font quelque chose que si le tune ou un script Lua les utilise.
 
 Le contour de chaque bouton indique l'état côté ECU :
 - vert : l'ECU confirme ;
