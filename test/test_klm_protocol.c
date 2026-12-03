@@ -201,6 +201,34 @@ static void test_command_frame(void) {
 	CHECK(out[2] == 0);
 }
 
+static void test_button_box_v12(void) {
+	/* command: AFR_TRIM_UP (7) sent as 8, counter 5 in byte 2 high nibble, TC preset kept low */
+	klm_command_t cmd = { .buttons = 0, .tc_preset = 2, .counter = 0, .bbox_cmd = 7, .bbox_valid = true, .bbox_counter = 5 };
+	uint8_t out[8];
+	const uint32_t id = klm_encode_command(&cmd, B, out);
+	CHECK(out[2] == 0x52);
+	CHECK(out[4] == 8 && out[5] == 0);
+	CHECK(out[7] == klm_crc8(id, out));
+	cmd.bbox_valid = false;
+	klm_encode_command(&cmd, B, out);
+	CHECK(out[4] == 0 && out[5] == 0);
+
+	/* B+0x03 byte 7 echo */
+	klm_ecu_state_t s;
+	klm_state_init(&s);
+	CHECK(isnan(s.afr_trim));
+	uint8_t st[8] = { 0, 0, 0, 0, 0, 0, 2, 0x15 };
+	CHECK(klm_decode(&s, B, B + KLM_STATUS, st, 8, 1));
+	CHECK(s.bbox_echo == 5 && s.bbox_refused);
+
+	/* B+0x0F: trim -0.025 lambda (-25 = 0xFFE7), map 3, IGN1 blend, toggles 1+16, keyboard bit 2 */
+	uint8_t bb[8] = { 0xE7, 0xFF, 3, 0x04, 0x01, 0x80, 0x04, 0x00 };
+	CHECK(klm_decode(&s, B, B + KLM_BUTTON_BOX, bb, 8, 2));
+	CHECK_NEAR(s.afr_trim, -0.025f, 1e-6f);
+	CHECK(s.etb_map == 3 && s.blend_bits == 0x04);
+	CHECK(s.can_toggles == 0x8001 && s.can_keyboard == 0x0004);
+}
+
 int main(void) {
 	test_crc_check_value();
 	test_fast_frame();
@@ -211,6 +239,7 @@ int main(void) {
 	test_dtc_pages();
 	test_foreign_frames_ignored();
 	test_command_frame();
+	test_button_box_v12();
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

@@ -45,6 +45,7 @@ void klm_state_init(klm_ecu_state_t* s) {
 		s->temp_c[i] = NAN;
 	}
 	s->ve_load = s->ign_load = NAN;
+	s->afr_trim = NAN;
 	s->last_fast_counter = 0xFF;
 }
 
@@ -145,7 +146,19 @@ bool klm_decode(klm_ecu_state_t* s, uint32_t base_id, uint32_t id, const uint8_t
 		s->fuel_cut_code = d[4];
 		s->spark_cut_code = d[5];
 		s->gear = (int8_t)d[6];
+		s->bbox_echo = d[7] & 0x0F;
+		s->bbox_refused = bit(d[7], 4);
 		break;
+
+	case KLM_BUTTON_BOX: {
+		const int16_t trim = (int16_t)(d[0] | (d[1] << 8));
+		s->afr_trim = trim / 1000.0f;
+		s->etb_map = d[2];
+		s->blend_bits = d[3];
+		s->can_toggles = (uint16_t)(d[4] | (d[5] << 8));
+		s->can_keyboard = (uint16_t)(d[6] | (d[7] << 8));
+		break;
+	}
 
 	case KLM_SPEED:
 		s->speed_kph = u16_scaled(d, 0, 0.1f);
@@ -251,10 +264,11 @@ uint32_t klm_encode_command(klm_command_t* cmd, uint32_t base_id, uint8_t out[8]
 	}
 	out[0] = cmd->buttons & 0xFF;
 	out[1] = cmd->buttons >> 8;
-	out[2] = cmd->tc_preset <= 4 ? cmd->tc_preset : 0;
+	out[2] = (cmd->tc_preset <= 4 ? cmd->tc_preset : 0) | ((cmd->bbox_counter & 0x0F) << 4);
 	out[3] = KLM_PROTOCOL_MAJOR;
-	out[4] = 0;
-	out[5] = 0;
+	const uint16_t wire = cmd->bbox_valid ? (uint16_t)(cmd->bbox_cmd + 1) : 0;
+	out[4] = wire & 0xFF;
+	out[5] = wire >> 8;
 	out[6] = cmd->counter & 0x0F;
 	out[7] = klm_crc8(id, out);
 	cmd->counter = (cmd->counter >= 14) ? 0 : cmd->counter + 1;

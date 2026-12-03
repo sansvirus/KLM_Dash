@@ -40,6 +40,8 @@ bool dash_state_get_latched(uint8_t bit);
 void dash_state_set_held(uint8_t bit, bool on);      /* hold-to-activate: pit limiter */
 void dash_state_pulse(uint8_t bit, uint32_t now_ms); /* momentary: cruise buttons */
 void dash_state_set_tc_preset(uint8_t preset);
+/* v1.2: queue one ECU button-box command (ts_buttonbox_e); sent one per command frame. */
+void dash_state_bbox(uint16_t cmd);
 
 /* Demo mode: the snapshot carries synthetic, animated ECU data instead of CAN data. */
 void dash_state_set_demo(bool on);

@@ -66,6 +66,14 @@ static float g_egt_max(const klm_ecu_state_t* s) {
 #define OFF NAN
 
 /* name, unit, fmt, category, bar min, bar max, alarm lo, alarm hi, step, getter */
+static float g_afr_trim(const klm_ecu_state_t* s) {
+	return s->afr_trim;
+}
+
+static float g_etb_map(const klm_ecu_state_t* s) {
+	return s->seen[KLM_BUTTON_BOX] ? (float)s->etb_map : NAN;
+}
+
 static const channel_t s_channels[CH_COUNT] = {
 	[CH_RPM] = { "Regime", "tr/min", "%.0f", CAT_ENGINE, 0, 9000, OFF, OFF, 100, g_rpm },
 	[CH_MAP] = { "MAP", "kPa", "%.0f", CAT_PRESSURE, 0, 300, OFF, OFF, 5, g_map },
@@ -107,6 +115,8 @@ static const channel_t s_channels[CH_COUNT] = {
 	[CH_EGT7] = { "EGT 7", "C", "%.0f", CAT_TEMP, 0, 1100, OFF, 950, 10, g_egt7 },
 	[CH_EGT8] = { "EGT 8", "C", "%.0f", CAT_TEMP, 0, 1100, OFF, 950, 10, g_egt8 },
 	[CH_EGT_MAX] = { "EGT max", "C", "%.0f", CAT_TEMP, 0, 1100, OFF, 950, 10, g_egt_max },
+	[CH_AFR_TRIM] = { "Trim lambda", "lambda", "%+.3f", CAT_MIXTURE, -0.2f, 0.2f, OFF, OFF, 0.01f, g_afr_trim },
+	[CH_ETB_MAP] = { "Map ETB", "", "%.0f", CAT_ENGINE, 0, 4, OFF, OFF, 1, g_etb_map },
 };
 
 const channel_t* channel_get(uint8_t id) {

@@ -15,6 +15,21 @@ static uint16_t s_latched;
 static uint16_t s_held;
 static uint32_t s_pulse_until[16];
 static uint8_t s_tc_preset;
+
+/* v1.2 button-box commands waiting for a command frame (one per 50 ms frame). */
+#define BBOX_QUEUE 8
+static uint16_t s_bbox_q[BBOX_QUEUE];
+static uint8_t s_bbox_head, s_bbox_count;
+
+/* Demo: what a real ECU would hold after the button-box commands (see demo_apply_bbox). */
+static struct {
+	float afr_trim;
+	uint8_t etb_map;
+	uint8_t blend_bits;
+	uint16_t toggles;
+	uint16_t keyboard;
+	int8_t tc_trim;
+} s_demo_bb = { 0, 1, 0, 0, 0, 10 };
 static bool s_bus_off;
 static uint32_t s_tx_count;
 static uint32_t s_tx_errors;
@@ -55,7 +70,12 @@ static void demo_fill(klm_ecu_state_t* e, uint32_t now_ms) {
 	e->als_timing_deg = e->als_active ? -20 : 0;
 	e->tc_enabled = true;
 	e->tc_active = sweep > 0.8f && e->gear <= 2;
-	e->tc_trim = 10;
+	e->tc_trim = s_demo_bb.tc_trim;
+	e->afr_trim = s_demo_bb.afr_trim;
+	e->etb_map = s_demo_bb.etb_map;
+	e->blend_bits = s_demo_bb.blend_bits;
+	e->can_toggles = s_demo_bb.toggles;
+	e->can_keyboard = s_demo_bb.keyboard;
 	e->fan1 = true;
 	e->fuel_pump = true;
 	e->dash_link_ok = true;
@@ -119,6 +139,14 @@ klm_command_t* dash_state_command(uint32_t now_ms) {
 	LOCK();
 	s_cmd.buttons = s_latched | s_held | live_pulses(now_ms);
 	s_cmd.tc_preset = s_tc_preset;
+	if (s_bbox_count > 0) {
+		/* a new counter value = one execution on the ECU; repeated frames keep the same counter */
+		s_cmd.bbox_cmd = s_bbox_q[s_bbox_head];
+		s_cmd.bbox_valid = true;
+		s_cmd.bbox_counter = (s_cmd.bbox_counter + 1) & 0x0F;
+		s_bbox_head = (s_bbox_head + 1) % BBOX_QUEUE;
+		s_bbox_count--;
+	}
 	UNLOCK();
 	return &s_cmd; /* only the CAN task touches s_cmd after this point */
 }
@@ -188,6 +216,42 @@ void dash_state_pulse(uint8_t bit, uint32_t now_ms) {
 	LOCK();
 	uint32_t until = now_ms + DASH_PULSE_MS;
 	s_pulse_until[bit] = until ? until : 1;
+	UNLOCK();
+}
+
+/* Rough imitation of handleButtonBox() for the demo, so the buttons visibly do something. */
+static void demo_apply_bbox(uint16_t c) {
+	if (c <= 6) {
+		if (c == 0 && s_demo_bb.etb_map < 4) s_demo_bb.etb_map++;
+		else if (c == 1 && s_demo_bb.etb_map > 0) s_demo_bb.etb_map--;
+		else if (c == 2) s_demo_bb.etb_map = 1;
+		else if (c >= 3) s_demo_bb.etb_map = (uint8_t)(c - 2);
+	} else if (c >= 7 && c <= 12) {
+		const float v[] = { s_demo_bb.afr_trim + 0.01f, s_demo_bb.afr_trim - 0.01f, 0, 0.1f, -0.1f, 0 };
+		s_demo_bb.afr_trim = fmaxf(-0.1f, fminf(0.1f, v[c - 7]));
+		if (c == 12) s_demo_bb.tc_trim = 0;
+	} else if (c >= 13 && c <= 20) {
+		s_demo_bb.toggles ^= 1u << (c - 13);
+	} else if (c >= 25 && c <= 33) {
+		const int8_t v[] = { (int8_t)(s_demo_bb.tc_trim + 5), (int8_t)(s_demo_bb.tc_trim - 5), 0, 50, -50, 10, 20, 30, 40 };
+		s_demo_bb.tc_trim = v[c - 25] > 50 ? 50 : (v[c - 25] < -50 ? -50 : v[c - 25]);
+	} else if (c >= 34 && c <= 41) {
+		s_demo_bb.toggles ^= 1u << (8 + c - 34);
+	} else if (c >= 42 && c <= 48) {
+		s_demo_bb.blend_bits ^= 1u << (c - 42);
+	} else if (c >= 55 && c <= 70) {
+		s_demo_bb.keyboard ^= 1u << (c - 55);
+	}
+}
+
+void dash_state_bbox(uint16_t cmd) {
+	LOCK();
+	if (s_demo) {
+		demo_apply_bbox(cmd);
+	} else if (s_bbox_count < BBOX_QUEUE) {
+		s_bbox_q[(s_bbox_head + s_bbox_count) % BBOX_QUEUE] = cmd;
+		s_bbox_count++;
+	}
 	UNLOCK();
 }
 

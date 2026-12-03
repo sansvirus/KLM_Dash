@@ -20,9 +20,11 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "board.h"
+#include "actions.h"
 #include "channels.h"
 #include "dash_state.h"
 #include "lvgl.h"
@@ -316,8 +318,11 @@ static pill_t status_pill(lv_obj_t* parent, const char* text, int w) {
 	return p;
 }
 
+static lv_obj_t* s_status_bar;
+
 static void create_status_bar(lv_obj_t* scr) {
 	lv_obj_t* bar = row(scr, BOARD_LCD_H_RES - 2 * PAD, STATUS_H, 6);
+	s_status_bar = bar;
 	lv_obj_align(bar, LV_ALIGN_TOP_MID, 0, 0);
 	lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -379,277 +384,7 @@ static void update_status_bar(void) {
 
 /* ------------------------------------------------------------------ COURSE page */
 
-#define TOP_H 84
-#define GEAR_W 150
-#define GRID_TILE_W ((BOARD_LCD_H_RES - 2 * PAD - 2 * PAD) / 3)
-#define GRID_TILE_H ((PAGE_H - TOP_H - PAD - PAD - 2 * PAD) / 3)
-
-static lv_obj_t *rpm_bar, *rpm_value, *rpm_limit, *gear_value, *speed_value;
-static tile_t s_tiles[SETTINGS_TILE_COUNT];
-
-static void open_editor(int tile_index);
-
-static void tile_long_press_cb(lv_event_t* e) {
-	open_editor((int)(uintptr_t)lv_event_get_user_data(e));
-}
-
-static void create_course(lv_obj_t* page) {
-
-	/* RPM bar */
-	lv_obj_t* rpm_box = box(page, C_TILE, TILE_RADIUS);
-	lv_obj_set_size(rpm_box, BOARD_LCD_H_RES - 2 * PAD - GEAR_W - PAD, TOP_H);
-	lv_obj_align(rpm_box, LV_ALIGN_TOP_LEFT, PAD, 0);
-	lv_obj_set_style_pad_all(rpm_box, 10, 0);
-
-	rpm_value = label(rpm_box, &lv_font_montserrat_28, C_TEXT, "----");
-	lv_obj_align(rpm_value, LV_ALIGN_TOP_LEFT, 4, -4);
-	rpm_limit = label(rpm_box, &lv_font_montserrat_14, C_DIM, "tr/min");
-	lv_obj_align(rpm_limit, LV_ALIGN_TOP_RIGHT, 0, 0);
-
-	rpm_bar = lv_bar_create(rpm_box);
-	lv_obj_set_size(rpm_bar, LV_PCT(100), 30);
-	lv_obj_align(rpm_bar, LV_ALIGN_BOTTOM_MID, 0, 0);
-	lv_bar_set_range(rpm_bar, 0, 8000);
-	lv_obj_set_style_bg_color(rpm_bar, C_PILL, LV_PART_MAIN);
-	lv_obj_set_style_radius(rpm_bar, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-	lv_obj_set_style_radius(rpm_bar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
-
-	/* Gear + speed */
-	lv_obj_t* gear_box = box(page, C_TILE, TILE_RADIUS);
-	lv_obj_set_size(gear_box, GEAR_W, TOP_H);
-	lv_obj_align(gear_box, LV_ALIGN_TOP_RIGHT, -PAD, 0);
-	gear_value = label(gear_box, &lv_font_montserrat_48, C_TEXT, "N");
-	lv_obj_align(gear_value, LV_ALIGN_LEFT_MID, 18, 0);
-	speed_value = label(gear_box, &lv_font_montserrat_20, HEX(0x5DCAA5), "---");
-	lv_obj_align(speed_value, LV_ALIGN_TOP_RIGHT, -12, 18);
-	lv_obj_t* kmh = label(gear_box, &lv_font_montserrat_14, C_DIM, "km/h");
-	lv_obj_align(kmh, LV_ALIGN_BOTTOM_RIGHT, -12, -16);
-
-	/* 3x3 customisable tiles */
-	lv_obj_t* grid = row(page, BOARD_LCD_H_RES - 2 * PAD, PAGE_H - TOP_H - PAD - PAD, PAD);
-	lv_obj_align(grid, LV_ALIGN_TOP_MID, 0, TOP_H + PAD);
-	for (int i = 0; i < SETTINGS_TILE_COUNT; i++) {
-		s_tiles[i] = tile_create(grid, GRID_TILE_W, GRID_TILE_H, &lv_font_montserrat_36);
-		const tile_cfg_t* cfg = &settings()->tiles[i];
-		tile_bind(&s_tiles[i], cfg->channel, cfg->alarm_lo, cfg->alarm_hi);
-		lv_obj_add_flag(s_tiles[i].box, LV_OBJ_FLAG_CLICKABLE);
-		lv_obj_add_event_cb(s_tiles[i].box, tile_long_press_cb, LV_EVENT_LONG_PRESSED, (void*)(uintptr_t)i);
-	}
-}
-
-static const char* gear_text(int8_t gear) {
-	static char buf[4];
-	if (gear < 0) return "R";
-	if (gear == 0) return "N";
-	snprintf(buf, sizeof(buf), "%d", gear);
-	return buf;
-}
-
-static void update_course(bool slow) {
-	const klm_ecu_state_t* e = &s_snap.ecu;
-	const float rpm = isnan(e->rpm) ? 0 : e->rpm;
-	const float max_rpm = (isnan(e->rev_limit_rpm) || e->rev_limit_rpm < 1000) ? 8000 : e->rev_limit_rpm;
-
-	static int32_t rpm_range_cache;
-	if (rpm_range_cache != (int32_t)max_rpm) {
-		rpm_range_cache = (int32_t)max_rpm;
-		lv_bar_set_range(rpm_bar, 0, rpm_range_cache);
-	}
-	/* 25 rpm steps: no visible difference, far fewer redraws of the bar */
-	lv_bar_set_value(rpm_bar, ((int32_t)fminf(rpm, max_rpm) / 25) * 25, LV_ANIM_OFF);
-
-	static uint32_t rpm_color_cache;
-	lv_color_t c = C_RPM_OK;
-	if (e->shift_light || e->cut_active) {
-		/* Shift light: the bar flashes red at 5 Hz. */
-		c = FLASH_FAST ? C_RPM_SHIFT : HEX(0x501313);
-	} else if (rpm > max_rpm - 1500) {
-		c = C_RPM_WARN;
-	}
-	set_bg(rpm_bar, &rpm_color_cache, c, LV_PART_INDICATOR);
-
-	if (!slow) {
-		return;
-	}
-	char buf[32];
-	/* displayed rpm in 10 rpm steps */
-	fmt_value(buf, sizeof(buf), "%.0f", isnan(e->rpm) ? NAN : roundf(e->rpm / 10) * 10);
-	set_text(rpm_value, buf);
-	snprintf(buf, sizeof(buf), "tr/min   limite %d", (int)max_rpm);
-	set_text(rpm_limit, buf);
-	set_text(gear_value, gear_text(e->gear));
-	fmt_value(buf, sizeof(buf), "%.0f", e->speed_kph);
-	set_text(speed_value, buf);
-
-	for (int i = 0; i < SETTINGS_TILE_COUNT; i++) {
-		tile_update(&s_tiles[i], false);
-	}
-}
-
-
-/* ------------------------------------------------------------------ tile editor (long press) */
-
-static lv_obj_t* s_editor;
-static int s_edit_tile;
-static uint8_t s_edit_channel;
-static float s_edit_lo, s_edit_hi;
-static lv_obj_t *s_edit_name, *s_edit_lo_label, *s_edit_hi_label;
-
-static void editor_refresh(void) {
-	const channel_t* c = channel_get(s_edit_channel);
-	char buf[48];
-	snprintf(buf, sizeof(buf), "%s (%s)", c->name, c->unit[0] ? c->unit : "-");
-	lv_label_set_text(s_edit_name, buf);
-	lv_obj_set_style_text_color(s_edit_name, HEX(CAT[c->cat].title), 0);
-	fmt_value(buf, sizeof(buf), c->fmt, s_edit_hi);
-	lv_label_set_text(s_edit_hi_label, isnan(s_edit_hi) ? "off" : buf);
-	fmt_value(buf, sizeof(buf), c->fmt, s_edit_lo);
-	lv_label_set_text(s_edit_lo_label, isnan(s_edit_lo) ? "off" : buf);
-}
-
-static void editor_close(void) {
-	if (s_editor) {
-		lv_obj_delete(s_editor);
-		s_editor = NULL;
-	}
-}
-
-static void editor_pick_cb(lv_event_t* e) {
-	s_edit_channel = (uint8_t)(uintptr_t)lv_event_get_user_data(e);
-	const channel_t* c = channel_get(s_edit_channel);
-	s_edit_lo = c->alarm_lo;
-	s_edit_hi = c->alarm_hi;
-	editor_refresh();
-}
-
-/* user data: bit 0 = high (1) / low (0), bits 1-2 = 0 minus, 1 plus, 2 toggle off */
-static void editor_adjust_cb(lv_event_t* e) {
-	const uintptr_t code = (uintptr_t)lv_event_get_user_data(e);
-	const bool high = code & 1;
-	const int op = (int)(code >> 1);
-	const channel_t* c = channel_get(s_edit_channel);
-	float* v = high ? &s_edit_hi : &s_edit_lo;
-
-	if (op == 2) {
-		*v = isnan(*v) ? (c->min + c->max) / 2 : NAN;
-	} else {
-		if (isnan(*v)) {
-			*v = (c->min + c->max) / 2;
-		}
-		*v += (op == 1 ? 1 : -1) * c->step;
-	}
-	editor_refresh();
-}
-
-static void editor_cancel_cb(lv_event_t* e) {
-	(void)e;
-	editor_close();
-}
-
-static void editor_ok_cb(lv_event_t* e) {
-	(void)e;
-	tile_cfg_t* cfg = &settings()->tiles[s_edit_tile];
-	cfg->channel = s_edit_channel;
-	cfg->alarm_lo = s_edit_lo;
-	cfg->alarm_hi = s_edit_hi;
-	settings_save(settings());
-	tile_bind(&s_tiles[s_edit_tile], cfg->channel, cfg->alarm_lo, cfg->alarm_hi);
-	editor_close();
-}
-
-static lv_obj_t* pill_button(lv_obj_t* parent, const char* text, int w, int h, lv_color_t bg) {
-	lv_obj_t* b = lv_button_create(parent);
-	lv_obj_set_size(b, w, h);
-	lv_obj_set_style_radius(b, LV_RADIUS_CIRCLE, 0);
-	lv_obj_set_style_bg_color(b, bg, 0);
-	lv_obj_set_style_shadow_width(b, 0, 0);
-	lv_obj_set_style_border_width(b, 0, 0);
-	lv_obj_t* l = label(b, &lv_font_montserrat_20, C_TEXT, text);
-	lv_obj_center(l);
-	return b;
-}
-
-static void editor_threshold_row(lv_obj_t* parent, const char* title, bool high, lv_obj_t** value_label) {
-	lv_obj_t* r = row(parent, 330, 52, 8);
-	lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
-	lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	lv_obj_t* t = label(r, &lv_font_montserrat_16, C_DIM, title);
-	lv_obj_set_width(t, 60);
-	lv_obj_t* minus = pill_button(r, "-", 52, 44, C_PILL);
-	lv_obj_add_event_cb(minus, editor_adjust_cb, LV_EVENT_CLICKED, (void*)(uintptr_t)((0 << 1) | high));
-	*value_label = label(r, &lv_font_montserrat_20, C_TEXT, "off");
-	lv_obj_set_width(*value_label, 70);
-	lv_obj_set_style_text_align(*value_label, LV_TEXT_ALIGN_CENTER, 0);
-	lv_obj_t* plus = pill_button(r, "+", 52, 44, C_PILL);
-	lv_obj_add_event_cb(plus, editor_adjust_cb, LV_EVENT_CLICKED, (void*)(uintptr_t)((1 << 1) | high));
-	lv_obj_t* off = pill_button(r, "off", 52, 44, C_PILL);
-	lv_obj_add_event_cb(off, editor_adjust_cb, LV_EVENT_CLICKED, (void*)(uintptr_t)((2 << 1) | high));
-}
-
-static void open_editor(int tile_index) {
-	editor_close();
-	s_edit_tile = tile_index;
-	const tile_cfg_t* cfg = &settings()->tiles[tile_index];
-	s_edit_channel = cfg->channel;
-	s_edit_lo = cfg->alarm_lo;
-	s_edit_hi = cfg->alarm_hi;
-
-	s_editor = box(lv_layer_top(), HEX(0x000000), 0);
-	lv_obj_set_size(s_editor, BOARD_LCD_H_RES, BOARD_LCD_V_RES);
-	lv_obj_set_style_bg_opa(s_editor, LV_OPA_70, 0);
-	lv_obj_add_flag(s_editor, LV_OBJ_FLAG_CLICKABLE); /* swallow touches behind the panel */
-
-	lv_obj_t* panel = box(s_editor, C_TILE, 20);
-	lv_obj_set_size(panel, BOARD_LCD_H_RES - 40, BOARD_LCD_V_RES - 40);
-	lv_obj_center(panel);
-	lv_obj_set_style_pad_all(panel, 16, 0);
-
-	/* Channel list, coloured by category */
-	lv_obj_t* list = lv_list_create(panel);
-	lv_obj_set_size(list, 360, BOARD_LCD_V_RES - 40 - 32);
-	lv_obj_align(list, LV_ALIGN_TOP_LEFT, 0, 0);
-	lv_obj_set_style_bg_color(list, C_BG, 0);
-	lv_obj_set_style_border_width(list, 0, 0);
-	lv_obj_set_style_radius(list, 14, 0);
-	for (uint8_t id = 0; id < CH_COUNT; id++) {
-		const channel_t* c = channel_get(id);
-		lv_obj_t* b = lv_list_add_button(list, NULL, c->name);
-		lv_obj_set_style_bg_color(b, C_BG, 0);
-		lv_obj_set_style_bg_color(b, HEX(0x2C2C2A), LV_STATE_PRESSED);
-		lv_obj_set_style_text_color(b, HEX(CAT[c->cat].title), 0);
-		lv_obj_set_style_text_font(b, &lv_font_montserrat_20, 0);
-		lv_obj_set_style_border_width(b, 0, 0);
-		lv_obj_add_event_cb(b, editor_pick_cb, LV_EVENT_CLICKED, (void*)(uintptr_t)id);
-	}
-
-	/* Right column */
-	lv_obj_t* right = lv_obj_create(panel);
-	lv_obj_set_size(right, 340, BOARD_LCD_V_RES - 40 - 32);
-	lv_obj_align(right, LV_ALIGN_TOP_RIGHT, 0, 0);
-	lv_obj_set_style_bg_opa(right, LV_OPA_TRANSP, 0);
-	lv_obj_set_style_border_width(right, 0, 0);
-	lv_obj_set_style_pad_all(right, 0, 0);
-	lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_style_pad_gap(right, 12, 0);
-	lv_obj_remove_flag(right, LV_OBJ_FLAG_SCROLLABLE);
-
-	char title[24];
-	snprintf(title, sizeof(title), "Tuile %d", tile_index + 1);
-	label(right, &lv_font_montserrat_16, C_DIM, title);
-	s_edit_name = label(right, &lv_font_montserrat_28, C_TEXT, "");
-	label(right, &lv_font_montserrat_16, C_DIM, "Alarmes");
-	editor_threshold_row(right, "haute", true, &s_edit_hi_label);
-	editor_threshold_row(right, "basse", false, &s_edit_lo_label);
-
-	lv_obj_t* actions = row(right, 330, 60, 12);
-	lv_obj_set_flex_flow(actions, LV_FLEX_FLOW_ROW);
-	lv_obj_t* cancel = pill_button(actions, "Annuler", 150, 56, C_PILL);
-	lv_obj_add_event_cb(cancel, editor_cancel_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_t* ok = pill_button(actions, "Valider", 150, 56, HEX(0x0F6E56));
-	lv_obj_add_event_cb(ok, editor_ok_cb, LV_EVENT_CLICKED, NULL);
-
-	editor_refresh();
-}
+#include "ui_course_part.inc"
 
 /* ------------------------------------------------------------------ MODES page */
 
@@ -789,16 +524,9 @@ static void demo_cb(lv_event_t* e) {
 	settings_save(settings());
 }
 
-static void reset_tiles_cb(lv_event_t* e) {
+static void edit_course_cb(lv_event_t* e) {
 	(void)e;
-	const bool demo = settings()->demo;
-	settings_defaults(settings());
-	settings()->demo = demo;
-	settings_save(settings());
-	for (int i = 0; i < SETTINGS_TILE_COUNT; i++) {
-		const tile_cfg_t* cfg = &settings()->tiles[i];
-		tile_bind(&s_tiles[i], cfg->channel, cfg->alarm_lo, cfg->alarm_hi);
-	}
+	enter_edit();
 }
 
 static void create_diag(lv_obj_t* page) {
@@ -825,9 +553,9 @@ static void create_diag(lv_obj_t* page) {
 	}
 	lv_obj_add_event_cb(demo_switch, demo_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-	label(side, &lv_font_montserrat_14, C_DIM, "Appui long sur une tuile\npour la changer");
-	lv_obj_t* reset = pill_button(side, "Tuiles par defaut", 230, 52, C_PILL);
-	lv_obj_add_event_cb(reset, reset_tiles_cb, LV_EVENT_CLICKED, NULL);
+	label(side, &lv_font_montserrat_14, C_DIM, "Ou appui long sur une tuile\nde la page COURSE");
+	lv_obj_t* edit = pill_button(side, "Modifier COURSE", 230, 52, HEX(0x042C53));
+	lv_obj_add_event_cb(edit, edit_course_cb, LV_EVENT_CLICKED, NULL);
 }
 
 static const char* on_off(bool b) {
@@ -863,98 +591,6 @@ static void update_diag(void) {
 		(unsigned long)s_snap.tx_count, (unsigned long)s_snap.tx_errors, s_snap.bus_off ? "BUS-OFF" : "",
 		on_off(e->fan1), on_off(e->fan2), on_off(e->fuel_pump), on_off(e->dfco));
 	set_text(diag_label, text);
-}
-
-/* ------------------------------------------------------------------ bottom button bar */
-
-typedef struct {
-	lv_obj_t* btn;
-	uint8_t bit;
-	uint32_t on_bg, on_fg;
-	uint32_t ring_cache;
-} toggle_t;
-
-enum { T_LAUNCH, T_ALS, T_TC, T_MAP2, T_COUNT };
-static toggle_t s_toggles[T_COUNT];
-static lv_obj_t* s_tc_preset_label;
-
-static void toggle_cb(lv_event_t* e) {
-	toggle_t* t = (toggle_t*)lv_event_get_user_data(e);
-	dash_state_set_latched(t->bit, lv_obj_has_state(t->btn, LV_STATE_CHECKED));
-}
-
-static void tc_preset_cb(lv_event_t* e) {
-	(void)e;
-	static uint8_t preset = 0;
-	preset = (preset % 4) + 1;
-	dash_state_set_tc_preset(preset);
-	char buf[8];
-	snprintf(buf, sizeof(buf), "TC P%u", preset);
-	lv_label_set_text(s_tc_preset_label, buf);
-}
-
-static lv_obj_t* bar_button(lv_obj_t* parent, const char* text) {
-	lv_obj_t* b = pill_button(parent, text, 120, 52, C_PILL);
-	lv_obj_set_style_border_width(b, 3, 0);
-	lv_obj_set_style_border_color(b, C_PILL, 0);
-	return b;
-}
-
-static void create_button_bar(lv_obj_t* scr) {
-	lv_obj_t* bar = row(scr, BOARD_LCD_H_RES - 2 * PAD, BAR_H, 0);
-	lv_obj_align(bar, LV_ALIGN_BOTTOM_MID, 0, 0);
-	lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
-	lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-	static const struct { const char* text; uint8_t bit; uint32_t bg, fg; } defs[T_COUNT] = {
-		[T_LAUNCH] = { "LAUNCH", KLM_BTN_LAUNCH, 0x0C447C, 0xB5D4F4 },
-		[T_ALS] = { "ALS", KLM_BTN_ALS, 0x712B13, 0xF5C4B3 },
-		[T_TC] = { "TC", KLM_BTN_TC, 0x085041, 0x9FE1CB },
-		[T_MAP2] = { "MAP 2", KLM_BTN_MAP2, 0x3C3489, 0xCECBF6 },
-	};
-
-	for (int i = 0; i < T_COUNT; i++) {
-		if (i == T_MAP2) {
-			lv_obj_t* p = bar_button(bar, "TC P-");
-			s_tc_preset_label = lv_obj_get_child(p, 0);
-			lv_obj_add_event_cb(p, tc_preset_cb, LV_EVENT_CLICKED, NULL);
-		}
-		toggle_t* t = &s_toggles[i];
-		t->bit = defs[i].bit;
-		t->on_bg = defs[i].bg;
-		t->on_fg = defs[i].fg;
-		t->btn = bar_button(bar, defs[i].text);
-		lv_obj_add_flag(t->btn, LV_OBJ_FLAG_CHECKABLE);
-		lv_obj_set_style_bg_color(t->btn, HEX(t->on_bg), LV_STATE_CHECKED);
-		lv_obj_set_style_text_color(lv_obj_get_child(t->btn, 0), HEX(t->on_fg), LV_STATE_CHECKED);
-		lv_obj_add_event_cb(t->btn, toggle_cb, LV_EVENT_VALUE_CHANGED, t);
-	}
-
-	lv_obj_t* pit = bar_button(bar, "PIT");
-	lv_obj_set_style_bg_color(pit, HEX(0x633806), LV_STATE_PRESSED);
-	add_hold(pit, KLM_BTN_PIT1);
-}
-
-/* Ring = ECU feedback: green when the ECU agrees, amber when commanded but not confirmed. */
-static void update_button_bar(void) {
-	const klm_ecu_state_t* e = &s_snap.ecu;
-	const bool confirmed[T_COUNT] = {
-		[T_LAUNCH] = e->launch_armed,
-		[T_ALS] = e->als_switch,
-		[T_TC] = e->tc_enabled,
-		[T_MAP2] = e->table_switch,
-	};
-	const bool link = s_snap.ecu_link_ok && e->dash_link_ok;
-	for (int i = 0; i < T_COUNT; i++) {
-		const bool commanded = lv_obj_has_state(s_toggles[i].btn, LV_STATE_CHECKED);
-		lv_color_t ring = C_PILL;
-		if (commanded && link && confirmed[i]) {
-			ring = C_OK_FG;
-		} else if (commanded) {
-			ring = C_WARN_FG;
-		}
-		set_border(s_toggles[i].btn, &s_toggles[i].ring_cache, ring);
-	}
 }
 
 /* ------------------------------------------------------------------ refresh + build */
@@ -1025,6 +661,7 @@ void ui_create(void) {
 	create_diag(add_page(PAGE_NAMES[PAGE_DIAG]));
 
 	create_status_bar(scr);
+	create_edit_bar(scr);
 	create_button_bar(scr);
 
 	/* 40 Hz: the panel itself tops out near 39 Hz (16 MHz pixel clock, 820 x 500 total). */

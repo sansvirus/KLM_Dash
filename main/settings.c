@@ -1,16 +1,32 @@
 #include "settings.h"
 
+#include <math.h>
 #include <string.h>
 
+#include "actions.h"
 #include "channels.h"
 #include "esp_log.h"
 #include "nvs.h"
 
 static const char* TAG = "settings";
 
-#define SETTINGS_VERSION 2 /* v2 added style */
+#define SETTINGS_VERSION 3 /* v3: grid layout + bar slots */
 #define NVS_NAMESPACE "klmdash"
 #define NVS_KEY "cfg"
+
+/* v2 blob, kept only to convert it. */
+typedef struct {
+	uint8_t channel;
+	float alarm_lo;
+	float alarm_hi;
+} v2_tile_t;
+
+typedef struct {
+	uint32_t version;
+	v2_tile_t tiles[9];
+	bool demo;
+	uint8_t style;
+} v2_settings_t;
 
 static dash_settings_t s_live;
 
@@ -18,34 +34,109 @@ dash_settings_t* settings(void) {
 	return &s_live;
 }
 
-static void set_tile(dash_settings_t* s, int i, uint8_t ch) {
+layout_item_t settings_value_item(uint8_t ch, int x, int y, int w, int h) {
 	const channel_t* c = channel_get(ch);
-	s->tiles[i].channel = ch;
-	s->tiles[i].alarm_lo = c->alarm_lo;
-	s->tiles[i].alarm_hi = c->alarm_hi;
+	layout_item_t it = { 0 };
+	it.type = ITEM_VALUE;
+	it.x = (uint8_t)x;
+	it.y = (uint8_t)y;
+	it.w = (uint8_t)w;
+	it.h = (uint8_t)h;
+	it.id = ch;
+	it.alarm_lo = c->alarm_lo;
+	it.alarm_hi = c->alarm_hi;
+	return it;
+}
+
+static void layout_from_channels(layout_t* l, const uint8_t ch[9], const float* lo, const float* hi) {
+	memset(l, 0, sizeof(*l));
+	/* same picture as v2: rev counter + gear on top, 3 x 3 value tiles below */
+	l->items[l->count++] = (layout_item_t){ .type = ITEM_RPM, .x = 0, .y = 0, .w = 5, .h = 1 };
+	l->items[l->count++] = (layout_item_t){ .type = ITEM_GEAR, .x = 5, .y = 0, .w = 1, .h = 1 };
+	for (int i = 0; i < 9; i++) {
+		layout_item_t it = settings_value_item(ch[i], (i % 3) * 2, 1 + i / 3, 2, 1);
+		if (lo && hi) {
+			it.alarm_lo = lo[i];
+			it.alarm_hi = hi[i];
+		}
+		l->items[l->count++] = it;
+	}
+}
+
+void settings_default_layout(dash_settings_t* s) {
+	static const uint8_t defaults[9] = {
+		CH_LAMBDA1, CH_OIL_PRESS, CH_T_CLT,
+		CH_LAMBDA2, CH_MAP, CH_T_OIL,
+		CH_TIMING, CH_VBATT, CH_EGT_MAX,
+	};
+	layout_from_channels(&s->layout, defaults, NULL, NULL);
+}
+
+void settings_default_bar(dash_settings_t* s) {
+	/* the v2 bar: LAUNCH, ALS, TC, TC preset, MAP 2, PIT */
+	static const uint16_t bar[BAR_SLOTS] = { 1, 2, 3, 8, 4, 5 };
+	memcpy(s->bar, bar, sizeof(bar));
 }
 
 void settings_defaults(dash_settings_t* s) {
 	memset(s, 0, sizeof(*s));
 	s->version = SETTINGS_VERSION;
-	static const uint8_t defaults[SETTINGS_TILE_COUNT] = {
-		CH_LAMBDA1, CH_OIL_PRESS, CH_T_CLT,
-		CH_LAMBDA2, CH_MAP, CH_T_OIL,
-		CH_TIMING, CH_VBATT, CH_EGT_MAX,
-	};
-	for (int i = 0; i < SETTINGS_TILE_COUNT; i++) {
-		set_tile(s, i, defaults[i]);
-	}
+	settings_default_layout(s);
+	settings_default_bar(s);
 	s->demo = false;
-	s->style = DASH_STYLE_TILES;
+}
+
+static bool convert_v2(const v2_settings_t* old, dash_settings_t* s) {
+	if (old->version != 2) {
+		return false;
+	}
+	settings_defaults(s);
+	uint8_t ch[9];
+	float lo[9], hi[9];
+	for (int i = 0; i < 9; i++) {
+		ch[i] = old->tiles[i].channel < CH_COUNT ? old->tiles[i].channel : CH_RPM;
+		lo[i] = old->tiles[i].alarm_lo;
+		hi[i] = old->tiles[i].alarm_hi;
+	}
+	layout_from_channels(&s->layout, ch, lo, hi);
+	s->demo = old->demo;
+	return true;
+}
+
+static void validate(dash_settings_t* s) {
+	layout_sanitize(&s->layout);
+	for (int i = 0; i < s->layout.count; i++) {
+		layout_item_t* it = &s->layout.items[i];
+		if (it->type == ITEM_VALUE && it->id >= CH_COUNT) {
+			it->id = CH_RPM;
+		}
+		if (it->type == ITEM_BUTTON && !action_get(it->id)) {
+			it->id = ACTION_NONE;
+		}
+	}
+	for (int i = 0; i < BAR_SLOTS; i++) {
+		if (!action_get(s->bar[i])) {
+			s->bar[i] = ACTION_NONE;
+		}
+	}
 }
 
 void settings_load(dash_settings_t* s) {
 	nvs_handle_t h;
-	size_t len = sizeof(*s);
 	bool ok = false;
 	if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &h) == ESP_OK) {
-		ok = nvs_get_blob(h, NVS_KEY, s, &len) == ESP_OK && len == sizeof(*s) && s->version == SETTINGS_VERSION;
+		size_t len = 0;
+		if (nvs_get_blob(h, NVS_KEY, NULL, &len) == ESP_OK) {
+			if (len == sizeof(*s)) {
+				ok = nvs_get_blob(h, NVS_KEY, s, &len) == ESP_OK && s->version == SETTINGS_VERSION;
+			} else if (len == sizeof(v2_settings_t)) {
+				v2_settings_t old;
+				ok = nvs_get_blob(h, NVS_KEY, &old, &len) == ESP_OK && convert_v2(&old, s);
+				if (ok) {
+					ESP_LOGI(TAG, "settings v2 converted to v3");
+				}
+			}
+		}
 		nvs_close(h);
 	}
 	if (!ok) {
@@ -53,14 +144,7 @@ void settings_load(dash_settings_t* s) {
 		settings_defaults(s);
 		return;
 	}
-	if (s->style > DASH_STYLE_GAUGES) {
-		s->style = DASH_STYLE_TILES;
-	}
-	for (int i = 0; i < SETTINGS_TILE_COUNT; i++) {
-		if (s->tiles[i].channel >= CH_COUNT) {
-			set_tile(s, i, CH_RPM);
-		}
-	}
+	validate(s);
 }
 
 void settings_save(const dash_settings_t* s) {
