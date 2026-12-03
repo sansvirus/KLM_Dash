@@ -11,6 +11,7 @@
 #define GRID_COLS 6
 #define GRID_ROWS 4
 #define LAYOUT_MAX 16
+#define LAYOUT_LABEL_LEN 12 /* 11 characters + NUL */
 
 typedef enum {
 	ITEM_VALUE = 1,  /* a channel (channels.h) with alarms */
@@ -27,6 +28,7 @@ typedef struct {
 	uint16_t id;    /* channel id (VALUE) or action id (BUTTON) */
 	float alarm_lo; /* VALUE: NAN = off */
 	float alarm_hi;
+	char label[LAYOUT_LABEL_LEN]; /* custom text, "" = the channel / action name */
 } layout_item_t;
 
 typedef struct {

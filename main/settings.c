@@ -10,7 +10,7 @@
 
 static const char* TAG = "settings";
 
-#define SETTINGS_VERSION 3 /* v3: grid layout + bar slots */
+#define SETTINGS_VERSION 4 /* v3: grid layout + bar slots, v4: custom text */
 #define NVS_NAMESPACE "klmdash"
 #define NVS_KEY "cfg"
 
@@ -27,6 +27,23 @@ typedef struct {
 	bool demo;
 	uint8_t style;
 } v2_settings_t;
+
+/* v3 blob: same as v4 without the custom texts. */
+typedef struct {
+	uint8_t type, x, y, w, h, reserved;
+	uint16_t id;
+	float alarm_lo, alarm_hi;
+} v3_item_t;
+
+typedef struct {
+	uint32_t version;
+	struct {
+		uint8_t count;
+		v3_item_t items[LAYOUT_MAX];
+	} layout;
+	uint16_t bar[BAR_SLOTS];
+	bool demo;
+} v3_settings_t;
 
 static dash_settings_t s_live;
 
@@ -91,6 +108,7 @@ static bool convert_v2(const v2_settings_t* old, dash_settings_t* s) {
 		return false;
 	}
 	settings_defaults(s);
+	/* v2 tiles had no custom text */
 	uint8_t ch[9];
 	float lo[9], hi[9];
 	for (int i = 0; i < 9; i++) {
@@ -103,7 +121,37 @@ static bool convert_v2(const v2_settings_t* old, dash_settings_t* s) {
 	return true;
 }
 
+static bool convert_v3(const v3_settings_t* old, dash_settings_t* s) {
+	if (old->version != 3) {
+		return false;
+	}
+	settings_defaults(s);
+	s->layout.count = old->layout.count > LAYOUT_MAX ? LAYOUT_MAX : old->layout.count;
+	for (int i = 0; i < s->layout.count; i++) {
+		const v3_item_t* o = &old->layout.items[i];
+		layout_item_t* it = &s->layout.items[i];
+		memset(it, 0, sizeof(*it));
+		it->type = o->type;
+		it->x = o->x;
+		it->y = o->y;
+		it->w = o->w;
+		it->h = o->h;
+		it->id = o->id;
+		it->alarm_lo = o->alarm_lo;
+		it->alarm_hi = o->alarm_hi;
+	}
+	memcpy(s->bar, old->bar, sizeof(s->bar));
+	s->demo = old->demo;
+	return true;
+}
+
 static void validate(dash_settings_t* s) {
+	for (int i = 0; i < s->layout.count && i < LAYOUT_MAX; i++) {
+		s->layout.items[i].label[LAYOUT_LABEL_LEN - 1] = 0;
+	}
+	for (int i = 0; i < BAR_SLOTS; i++) {
+		s->bar_label[i][LAYOUT_LABEL_LEN - 1] = 0;
+	}
 	layout_sanitize(&s->layout);
 	for (int i = 0; i < s->layout.count; i++) {
 		layout_item_t* it = &s->layout.items[i];
@@ -129,6 +177,12 @@ void settings_load(dash_settings_t* s) {
 		if (nvs_get_blob(h, NVS_KEY, NULL, &len) == ESP_OK) {
 			if (len == sizeof(*s)) {
 				ok = nvs_get_blob(h, NVS_KEY, s, &len) == ESP_OK && s->version == SETTINGS_VERSION;
+			} else if (len == sizeof(v3_settings_t)) {
+				v3_settings_t old;
+				ok = nvs_get_blob(h, NVS_KEY, &old, &len) == ESP_OK && convert_v3(&old, s);
+				if (ok) {
+					ESP_LOGI(TAG, "settings v3 converted to v4");
+				}
 			} else if (len == sizeof(v2_settings_t)) {
 				v2_settings_t old;
 				ok = nvs_get_blob(h, NVS_KEY, &old, &len) == ESP_OK && convert_v2(&old, s);

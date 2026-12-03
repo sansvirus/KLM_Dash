@@ -1,7 +1,8 @@
 /*
  * Dash settings persisted in NVS (namespace "klmdash", blob "cfg").
  * v3 (2026-12-03): COURSE page as a free grid layout + configurable bottom bar.
- * A v2 blob (3x3 tiles) is converted on load.
+ * v4 (2026-12-03): custom text on tiles and buttons.
+ * v2 (3x3 tiles) and v3 blobs are converted on load.
  */
 
 #pragma once
@@ -17,6 +18,7 @@ typedef struct {
 	uint32_t version;
 	layout_t layout;          /* COURSE page */
 	uint16_t bar[BAR_SLOTS];  /* bottom bar, action ids (actions.h), 0 = empty */
+	char bar_label[BAR_SLOTS][LAYOUT_LABEL_LEN]; /* custom text, "" = action name */
 	bool demo;
 } dash_settings_t;
 
