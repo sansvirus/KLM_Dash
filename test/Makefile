@@ -14,12 +14,16 @@ test_layout_actions: $(LIB)/klm_protocol.c ../main/layout.c ../main/actions.c te
 test_settings: $(LIB)/klm_protocol.c ../main/layout.c ../main/actions.c ../main/channels.c ../main/settings.c test_settings.c
 	$(CC) $(CFLAGS) $(INC) -I../main -Istubs $^ -lm -o $@
 
-run: test_klm_protocol test_layout_actions test_settings
+test_speeduino: $(LIB)/klm_protocol.c $(LIB)/speeduino_can.c test_speeduino.c
+	$(CC) $(CFLAGS) $(INC) $^ -lm -o $@
+
+run: test_klm_protocol test_layout_actions test_settings test_speeduino
+	./test_speeduino
 	./test_klm_protocol
 	./test_layout_actions
 	./test_settings
 
 clean:
-	rm -f test_klm_protocol test_layout_actions test_settings
+	rm -f test_klm_protocol test_layout_actions test_settings test_speeduino
 
 .PHONY: all run clean

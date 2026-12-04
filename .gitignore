@@ -9,3 +9,4 @@ test/test_layout_actions
 test/test_settings
 test/test_klm_tune
 build_preview*/
+test/test_speeduino
