@@ -80,7 +80,11 @@ int main(void) {
 	dash_state_init();
 	dash_state_set_demo(true);
 	ui_create();
-	run(3000);
+	run(250);
+	save("boot_fadein.ppm");
+	run(650);
+	save("boot.ppm");
+	run(2100);
 
 	char name[64];
 	for (int p = 0; p < USER_PAGES; p++) {

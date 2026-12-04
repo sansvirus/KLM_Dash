@@ -1,4 +1,4 @@
-set(srcs "main.c" "board_common.c" "can_link.c" "dash_state.c" "ui.c" "channels.c" "settings.c" "actions.c" "layout.c")
+set(srcs "main.c" "board_common.c" "can_link.c" "dash_state.c" "ui.c" "channels.c" "settings.c" "actions.c" "layout.c" "boot_logo.c")
 
 if(CONFIG_KLM_BOARD_WAVESHARE_P4_LCD7B)
     list(APPEND srcs "board_waveshare_p4_7b.c")

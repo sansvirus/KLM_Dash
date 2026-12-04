@@ -68,6 +68,7 @@ Waveshare : le CAN et l'USB natif de l'ESP32-S3 partagent GPIO19/20. Au démarra
 - **Alarme** : la tuile clignote en rouge.
 - **Unités** (page DIAG, en bas à gauche) : **Pression** kPa / bar / psi (MAP, huile, essence, consigne boost ; la MAP reste une pression absolue), **Mélange** lambda / AFR, **Stoech** 14,7 (essence), 14,1 (E10), 9,8 (E85), 6,4 (méthanol) pour le calcul AFR. Les seuils d'alarme sont gardés en kPa et en lambda : changer d'unité ne les décale pas.
 - **Aperçu sans écran** : `tools/preview/preview.sh` compile la vraie interface sur PC (LVGL 9.2.2, mode démo) et enregistre des captures 800 × 480 dans `build_preview/`.
+- **Logo au démarrage** : logo KL Motorsport sur fond noir avec une barre jaune-rouge, puis fondu vers les pages dès que l'ECU répond (au moins 1,2 s, au plus 2 s). Source : `assets/kl_motorsport_logo_source.png` ; pour changer de logo, remplacer ce fichier puis lancer `python3 tools/logo/make_logo.py` (Pillow + numpy) qui régénère `main/boot_logo.c` pour les deux tailles d'écran. Par défaut la plaque blanche du logo est retirée ; `--keep-plate` la garde.
 - **Style** (page DIAG) : **Relief** (reflet en dégradé et arête lumineuse sur tuiles et boutons, par défaut) ou **Plat** si tu veux gagner un peu de FPS.
 - **Mode démo** (page DIAG) : anime toutes les valeurs sans ECU, pour tester le design. La pastille ECU affiche DEMO tant qu'il est actif.
 

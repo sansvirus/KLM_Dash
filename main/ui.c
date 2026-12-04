@@ -25,6 +25,7 @@
 
 #include "board.h"
 #include "actions.h"
+#include "boot_logo.h"
 #include "channels.h"
 #include "dash_state.h"
 #include "lvgl.h"
@@ -641,6 +642,64 @@ static void update_diag(void) {
 	set_text(diag_label, text);
 }
 
+/* ------------------------------------------------------------------ boot logo */
+
+/*
+ * KL Motorsport logo over everything at power-on: fades in, a stripe in the logo's yellow-to-red
+ * sweeps under it, then it fades out as soon as the ECU answers (at least SPLASH_MIN_MS so the logo
+ * is seen), or at SPLASH_MAX_MS without an ECU. Never holds the dash longer than that.
+ */
+#define SPLASH_MIN_MS 1200
+#define SPLASH_MAX_MS 2000
+#define SPLASH_FADE_MS 300
+
+static lv_obj_t* s_splash;
+static uint32_t s_splash_t0;
+
+static void splash_width_cb(void* obj, int32_t v) {
+	lv_obj_set_width((lv_obj_t*)obj, v);
+}
+
+static void splash_create(void) {
+	s_splash = box(lv_layer_top(), C_BG, 0);
+	lv_obj_set_size(s_splash, BOARD_LCD_H_RES, BOARD_LCD_V_RES);
+	lv_obj_add_flag(s_splash, LV_OBJ_FLAG_CLICKABLE); /* no touch reaches the pages meanwhile */
+
+	lv_obj_t* logo = lv_image_create(s_splash);
+	lv_image_set_src(logo, &boot_logo);
+	lv_obj_align(logo, LV_ALIGN_CENTER, 0, -12);
+	lv_obj_fade_in(logo, 400, 0);
+
+	lv_obj_t* stripe = box(s_splash, HEX(0xFFD200), 2);
+	lv_obj_set_size(stripe, 0, 4);
+	lv_obj_align_to(stripe, logo, LV_ALIGN_OUT_BOTTOM_LEFT, 0, 18);
+	lv_obj_set_style_bg_grad_color(stripe, HEX(0xFF3B30), 0);
+	lv_obj_set_style_bg_grad_dir(stripe, LV_GRAD_DIR_HOR, 0);
+	lv_anim_t a;
+	lv_anim_init(&a);
+	lv_anim_set_var(&a, stripe);
+	lv_anim_set_exec_cb(&a, splash_width_cb);
+	lv_anim_set_values(&a, 0, (int32_t)boot_logo.header.w);
+	lv_anim_set_duration(&a, SPLASH_MIN_MS - 200);
+	lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+	lv_anim_start(&a);
+
+	s_splash_t0 = dash_now_ms();
+}
+
+/* From the refresh timer: closes the logo when its time is up. */
+static void splash_tick(void) {
+	if (!s_splash) {
+		return;
+	}
+	const uint32_t shown = s_now_ms - s_splash_t0;
+	if ((shown >= SPLASH_MIN_MS && s_snap.ecu_link_ok) || shown >= SPLASH_MAX_MS) {
+		lv_obj_fade_out(s_splash, SPLASH_FADE_MS, 0);
+		lv_obj_delete_delayed(s_splash, SPLASH_FADE_MS + 50);
+		s_splash = NULL;
+	}
+}
+
 /* ------------------------------------------------------------------ refresh + build */
 
 static void refresh_cb(lv_timer_t* t) {
@@ -648,6 +707,7 @@ static void refresh_cb(lv_timer_t* t) {
 	s_tick++;
 	s_now_ms = dash_now_ms();
 	dash_state_snapshot(&s_snap, s_now_ms);
+	splash_tick();
 
 	/*
 	 * The RPM bar moves at 40 Hz. Digits, colours and the other pages refresh at 10 Hz:
@@ -712,4 +772,6 @@ void ui_create(void) {
 
 	/* hidden by default: it sat on the 6th bottom-bar button. DIAG > Afficher FPS. */
 	fps_set_visible(false);
+
+	splash_create();
 }
