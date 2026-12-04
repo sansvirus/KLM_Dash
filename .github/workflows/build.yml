@@ -2,6 +2,8 @@ name: Build
 
 on:
   push:
+    tags: ["v*"]
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 
@@ -62,13 +64,41 @@ jobs:
             grep -qx "$opt" build_${{ matrix.board }}/sdkconfig || { echo "missing $opt"; exit 1; }
             echo "ok $opt"
           done
+      # One image to write at 0x0 (bootloader + partition table + app): what KLM Studio flashes
+      - name: Merged image
+        run: |
+          pip install --quiet esptool
+          cd build_${{ matrix.board }}
+          python -m esptool --chip ${{ matrix.target }} merge_bin -o ../klm-dash-${{ matrix.board }}.bin @flash_args
       - uses: actions/upload-artifact@v4
         with:
           name: klm-dash-${{ matrix.board }}
           if-no-files-found: error
           path: |
+            klm-dash-${{ matrix.board }}.bin
             build_${{ matrix.board }}/klm_dash.bin
             build_${{ matrix.board }}/bootloader/bootloader.bin
             build_${{ matrix.board }}/partition_table/partition-table.bin
             build_${{ matrix.board }}/flasher_args.json
             build_${{ matrix.board }}/sdkconfig
+
+  # Tag vX.Y.Z -> GitHub release with one merged image per board, read by KLM Studio
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    needs: firmware
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: klm-dash-*
+          merge-multiple: false
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir out
+          for d in klm-dash-*; do cp "$d/$d.bin" out/; done
+          (cd out && sha256sum *.bin > SHA256SUMS.txt)
+          gh release create "${GITHUB_REF_NAME}" out/* --repo "${GITHUB_REPOSITORY}" --title "KLM Dash ${GITHUB_REF_NAME}" --notes "Images fusionnées (adresse 0x0) pour KLM Studio."

@@ -12,7 +12,7 @@
 
 static const char* TAG = "settings";
 
-#define SETTINGS_VERSION 6 /* v3 grid + bar slots, v4 custom text, v5 units, v6 all pages grids */
+#define SETTINGS_VERSION SETTINGS_VERSION_CURRENT /* v3 grid + bar slots, v4 custom text, v5 units, v6 all pages grids */
 #define NVS_NAMESPACE "klmdash"
 #define NVS_KEY "cfg"
 

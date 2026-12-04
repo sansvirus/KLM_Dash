@@ -17,6 +17,7 @@
 #define BAR_SLOTS 6
 #define USER_PAGES 5        /* grid pages; DIAG stays fixed after them */
 #define PAGE_NAME_LEN 10    /* 9 characters + NUL */
+#define SETTINGS_VERSION_CURRENT 6 /* blob version, also sent to KLM Studio (pc_link_server.c) */
 
 typedef struct {
 	uint32_t version;

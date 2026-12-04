@@ -11,6 +11,7 @@
 #include "esp_lvgl_port.h"
 #include "klm_protocol.h"
 #include "nvs_flash.h"
+#include "pc_link.h"
 #include "settings.h"
 #include "ui.h"
 
@@ -99,4 +100,7 @@ void app_main(void) {
 
 	/* After board_init(): on the Waveshare the CH422G has switched GPIO19/20 from USB to CAN. */
 	ESP_ERROR_CHECK(can_link_start(KLM_DEFAULT_BASE_ID));
+
+	/* KLM Studio: page editing from a PC over the USB-UART port (after the UI exists). */
+	pc_link_start();
 }
