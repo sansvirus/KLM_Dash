@@ -3,7 +3,8 @@
  * v3 (2026-12-03): COURSE page as a free grid layout + configurable bottom bar.
  * v4 (2026-12-03): custom text on tiles and buttons.
  * v5 (2026-12-04): display units (pressure kPa / bar / psi, lambda or AFR) + spare bytes.
- * v2 (3x3 tiles), v3 and v4 blobs are converted on load.
+ * v6 (2026-12-04): every page (not only COURSE) is a grid, pages renamable.
+ * v2 (3x3 tiles), v3, v4 and v5 blobs are converted on load.
  */
 
 #pragma once
@@ -14,10 +15,13 @@
 #include "layout.h"
 
 #define BAR_SLOTS 6
+#define USER_PAGES 5        /* grid pages; DIAG stays fixed after them */
+#define PAGE_NAME_LEN 10    /* 9 characters + NUL */
 
 typedef struct {
 	uint32_t version;
-	layout_t layout;          /* COURSE page */
+	layout_t pages[USER_PAGES];                 /* one grid per page */
+	char page_name[USER_PAGES][PAGE_NAME_LEN];  /* tab text */
 	uint16_t bar[BAR_SLOTS];  /* bottom bar, action ids (actions.h), 0 = empty */
 	char bar_label[BAR_SLOTS][LAYOUT_LABEL_LEN]; /* custom text, "" = action name */
 	bool demo;
@@ -33,8 +37,9 @@ void settings_apply_units(const dash_settings_t* s);
 /* Loads from flash, converting an older blob, or fills defaults. */
 void settings_load(dash_settings_t* s);
 void settings_defaults(dash_settings_t* s);
-/* Defaults for the COURSE page only, keeping the bar and demo flag. */
-void settings_default_layout(dash_settings_t* s);
+/* Default grid and name for one page, keeping everything else. */
+void settings_default_page(dash_settings_t* s, int page);
+const char* settings_default_page_name(int page);
 void settings_default_bar(dash_settings_t* s);
 void settings_save(const dash_settings_t* s);
 

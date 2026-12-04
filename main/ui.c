@@ -282,8 +282,12 @@ static void tile_update(tile_t* t, bool hide_if_absent) {
 /* ------------------------------------------------------------------ status bar + pages */
 
 static lv_obj_t* s_tabview;
-enum { PAGE_COURSE, PAGE_MODES, PAGE_TEMP, PAGE_EGT, PAGE_CRUISE, PAGE_DIAG, PAGE_COUNT };
-static const char* PAGE_NAMES[PAGE_COUNT] = { "COURSE", "MODES", "TEMP", "EGT", "CRUISE", "DIAG" };
+/* pages 0..USER_PAGES-1 are user grids (settings.h, names renamable), DIAG is fixed */
+enum { PAGE_DIAG = USER_PAGES, PAGE_COUNT };
+
+static const char* page_name(int i) {
+	return i < USER_PAGES ? settings()->page_name[i] : "DIAG";
+}
 
 /*
  * Top bar: page tabs on the left, as one segmented strip of large targets (about 88 x 46 px,
@@ -304,6 +308,13 @@ static tab_t s_tabs[PAGE_COUNT];
 static pill_t st_ecu, st_cel, st_cut;
 
 static void update_status_bar(void);
+
+/* Tab text from the page name; 8-9 characters drop to the 14 px font to fit 88 px. */
+static void tab_set_name(int i) {
+	const char* n = page_name(i);
+	lv_obj_set_style_text_font(s_tabs[i].text, strlen(n) > 7 ? &lv_font_montserrat_14 : &lv_font_montserrat_16, 0);
+	lv_label_set_text(s_tabs[i].text, n);
+}
 
 static void tab_cb(lv_event_t* e) {
 	const uint32_t page = (uint32_t)(uintptr_t)lv_event_get_user_data(e);
@@ -341,8 +352,12 @@ static void create_status_bar(lv_obj_t* scr) {
 		lv_obj_add_flag(t->obj, LV_OBJ_FLAG_CLICKABLE);
 		lv_obj_set_ext_click_area(t->obj, 6); /* reaches the screen edge and the strip gaps */
 		lv_obj_add_event_cb(t->obj, tab_cb, LV_EVENT_PRESSED, (void*)(uintptr_t)i);
-		t->text = label(t->obj, &lv_font_montserrat_16, C_DIM, PAGE_NAMES[i]);
+		t->text = label(t->obj, &lv_font_montserrat_16, C_DIM, "");
+		lv_obj_set_width(t->text, TAB_W - 6);
+		lv_obj_set_style_text_align(t->text, LV_TEXT_ALIGN_CENTER, 0);
+		lv_label_set_long_mode(t->text, LV_LABEL_LONG_DOT);
 		lv_obj_center(t->text);
+		tab_set_name(i);
 	}
 
 	lv_obj_t* spacer = lv_obj_create(bar);
@@ -383,134 +398,9 @@ static void update_status_bar(void) {
 	}
 }
 
-/* ------------------------------------------------------------------ COURSE page */
+/* ------------------------------------------------------------------ grid pages */
 
 #include "ui_course_part.inc"
-
-/* ------------------------------------------------------------------ MODES page */
-
-static pill_t m_flags[10];
-static tile_t m_tiles[5];
-static const uint8_t M_TILE_CH[5] = { CH_ALS_TIME, CH_ALS_CUT, CH_ALS_TIMING, CH_BOOST_TARGET, CH_TC_TRIM };
-static const char* M_FLAG_NAMES[10] = {
-	"ALS tune", "ALS switch", "ALS actif", "ALS idle", "ALS temps max",
-	"Launch arme", "Launch actif", "Flat shift", "TC actif", "TC intervient",
-};
-
-static void create_modes(lv_obj_t* page) {
-	lv_obj_t* flags = row(page, BOARD_LCD_H_RES - 2 * PAD, 76, 8);
-	lv_obj_align(flags, LV_ALIGN_TOP_MID, 0, 4);
-	for (int i = 0; i < 10; i++) {
-		m_flags[i] = pill(flags, M_FLAG_NAMES[i]);
-		lv_obj_set_height(m_flags[i].obj, 32);
-	}
-	lv_obj_t* grid = row(page, BOARD_LCD_H_RES - 2 * PAD, 250, PAD);
-	lv_obj_align(grid, LV_ALIGN_BOTTOM_MID, 0, -PAD);
-	for (int i = 0; i < 5; i++) {
-		m_tiles[i] = tile_create(grid, 251, 115, &lv_font_montserrat_36);
-		const channel_t* c = channel_get(M_TILE_CH[i]);
-		tile_bind(&m_tiles[i], M_TILE_CH[i], c->alarm_lo, c->alarm_hi);
-	}
-}
-
-static void update_modes(void) {
-	const klm_ecu_state_t* e = &s_snap.ecu;
-	const bool on[10] = {
-		e->als_enabled, e->als_switch, e->als_active, e->als_armed_idle, e->als_timed_out,
-		e->launch_armed, e->launch_active, e->flat_shift, e->tc_enabled, e->tc_active,
-	};
-	for (int i = 0; i < 10; i++) {
-		const bool warn = (i == 4 || i == 9);
-		if (i < 5) {
-			pill_set(&m_flags[i], on[i], warn ? C_WARN_BG : HEX(0x4A1B0C), warn ? C_WARN_FG : HEX(0xF0997B));
-		} else {
-			pill_set(&m_flags[i], on[i], warn ? C_WARN_BG : HEX(0x0C447C), warn ? C_WARN_FG : HEX(0xB5D4F4));
-		}
-	}
-	for (int i = 0; i < 5; i++) {
-		tile_update(&m_tiles[i], false);
-	}
-}
-
-/* ------------------------------------------------------------------ TEMP + EGT pages */
-
-static tile_t t_tiles[KLM_TEMP_COUNT];
-static tile_t e_tiles[KLM_EGT_COUNT];
-
-static void create_temps(lv_obj_t* page) {
-	lv_obj_t* grid = row(page, BOARD_LCD_H_RES - 2 * PAD, PAGE_H - PAD, PAD);
-	lv_obj_align(grid, LV_ALIGN_TOP_MID, 0, 4);
-	for (int i = 0; i < KLM_TEMP_COUNT; i++) {
-		t_tiles[i] = tile_create(grid, 150, 110, &lv_font_montserrat_28);
-		const uint8_t ch = CH_T_CLT + i;
-		tile_bind(&t_tiles[i], ch, channel_get(ch)->alarm_lo, channel_get(ch)->alarm_hi);
-	}
-}
-
-static void create_egt(lv_obj_t* page) {
-	lv_obj_t* grid = row(page, BOARD_LCD_H_RES - 2 * PAD, PAGE_H - PAD, PAD);
-	lv_obj_align(grid, LV_ALIGN_TOP_MID, 0, 4);
-	for (int i = 0; i < KLM_EGT_COUNT; i++) {
-		e_tiles[i] = tile_create(grid, 190, 150, &lv_font_montserrat_36);
-		const uint8_t ch = CH_EGT1 + i;
-		tile_bind(&e_tiles[i], ch, channel_get(ch)->alarm_lo, channel_get(ch)->alarm_hi);
-	}
-}
-
-/* ------------------------------------------------------------------ CRUISE page */
-
-static lv_obj_t* cruise_state_label;
-static lv_obj_t* cruise_target_label;
-
-static void pulse_cb(lv_event_t* e) {
-	dash_state_pulse((uint8_t)(uintptr_t)lv_event_get_user_data(e), dash_now_ms());
-}
-
-static void hold_cb(lv_event_t* e) {
-	const uint8_t bit = (uint8_t)(uintptr_t)lv_event_get_user_data(e);
-	dash_state_set_held(bit, lv_event_get_code(e) == LV_EVENT_PRESSED);
-}
-
-static void add_hold(lv_obj_t* b, uint8_t bit) {
-	lv_obj_add_event_cb(b, hold_cb, LV_EVENT_PRESSED, (void*)(uintptr_t)bit);
-	lv_obj_add_event_cb(b, hold_cb, LV_EVENT_RELEASED, (void*)(uintptr_t)bit);
-	lv_obj_add_event_cb(b, hold_cb, LV_EVENT_PRESS_LOST, (void*)(uintptr_t)bit);
-}
-
-static void create_cruise(lv_obj_t* page) {
-	lv_obj_t* head = box(page, C_TILE, TILE_RADIUS);
-	lv_obj_set_size(head, BOARD_LCD_H_RES - 2 * PAD, 100);
-	lv_obj_align(head, LV_ALIGN_TOP_MID, 0, 4);
-	cruise_state_label = label(head, &lv_font_montserrat_28, HEX(0x85B7EB), "CRUISE OFF");
-	lv_obj_align(cruise_state_label, LV_ALIGN_LEFT_MID, 20, 0);
-	cruise_target_label = label(head, &lv_font_montserrat_36, C_TEXT, "--- km/h");
-	lv_obj_align(cruise_target_label, LV_ALIGN_RIGHT_MID, -20, 0);
-
-	lv_obj_t* grid = row(page, BOARD_LCD_H_RES - 2 * PAD, 220, 12);
-	lv_obj_align(grid, LV_ALIGN_BOTTOM_MID, 0, -PAD);
-	lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	static const struct { const char* text; uint8_t bit; } b[] = {
-		{ "ON", KLM_BTN_CRUISE_ENABLE }, { "SET", KLM_BTN_CRUISE_SET }, { "RES", KLM_BTN_CRUISE_RESUME },
-		{ "+", KLM_BTN_CRUISE_INC }, { "-", KLM_BTN_CRUISE_DEC }, { "OFF", KLM_BTN_CRUISE_OFF },
-	};
-	for (size_t i = 0; i < sizeof(b) / sizeof(b[0]); i++) {
-		lv_obj_t* btn = pill_button(grid, b[i].text, 175, 90, HEX(0x042C53));
-		lv_obj_add_event_cb(btn, pulse_cb, LV_EVENT_CLICKED, (void*)(uintptr_t)b[i].bit);
-	}
-	lv_obj_t* pit2 = pill_button(grid, "PIT 2", 175, 90, HEX(0x412402));
-	add_hold(pit2, KLM_BTN_PIT2);
-	lv_obj_t* pit3 = pill_button(grid, "PIT 3", 175, 90, HEX(0x412402));
-	add_hold(pit3, KLM_BTN_PIT3);
-}
-
-static void update_cruise(void) {
-	static const char* states[] = { "CRUISE OFF", "CRUISE ARME", "CRUISE ENGAGE", "CRUISE SUSPENDU" };
-	const klm_ecu_state_t* e = &s_snap.ecu;
-	set_text(cruise_state_label, e->cruise_state < 4 ? states[e->cruise_state] : "CRUISE ?");
-	char buf[24];
-	fmt_value(buf, sizeof(buf), "%.0f km/h", e->cruise_target_kph);
-	set_text(cruise_target_label, buf);
-}
 
 /* ------------------------------------------------------------------ DIAG page */
 
@@ -591,15 +481,11 @@ static void unit_cb(lv_event_t* e) {
 	settings_apply_units(st);
 	settings_save(st);
 	unit_labels_refresh();
-	/* titles, units and formats changed: rebind the tiles that show converted channels */
-	for (int i = 0; i < 5; i++) {
-		const channel_t* c = channel_get(M_TILE_CH[i]);
-		tile_bind(&m_tiles[i], M_TILE_CH[i], c->alarm_lo, c->alarm_hi);
-	}
-	rebuild_course();
+	/* titles, units and formats changed: rebuild every page */
+	rebuild_all_grids();
 }
 
-static void edit_course_cb(lv_event_t* e) {
+static void edit_pages_cb(lv_event_t* e) {
 	(void)e;
 	enter_edit();
 }
@@ -643,9 +529,9 @@ static void create_diag(lv_obj_t* page) {
 	}
 	lv_obj_add_event_cb(demo_switch, demo_cb, LV_EVENT_VALUE_CHANGED, NULL);
 
-	label(side, &lv_font_montserrat_14, C_DIM, "Ou appui long sur une tuile\nde la page COURSE");
-	lv_obj_t* edit = pill_button(side, "Modifier COURSE", 230, 52, HEX(0x042C53));
-	lv_obj_add_event_cb(edit, edit_course_cb, LV_EVENT_CLICKED, NULL);
+	label(side, &lv_font_montserrat_14, C_DIM, "Ou appui long sur une page\n(tuile ou fond vide)");
+	lv_obj_t* edit = pill_button(side, "Modifier les pages", 230, 52, HEX(0x042C53));
+	lv_obj_add_event_cb(edit, edit_pages_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_t* fps = pill_button(side, "Afficher FPS", 230, 52, C_PILL);
 	lv_obj_add_event_cb(fps, fps_cb, LV_EVENT_CLICKED, NULL);
 }
@@ -700,15 +586,15 @@ static void refresh_cb(lv_timer_t* t) {
 	const bool slow = (s_tick % 4) == 0;
 	const uint32_t page = lv_tabview_get_tab_active(s_tabview);
 
-	if (page == PAGE_COURSE) {
+	if (page < USER_PAGES) {
 		/*
 		 * Edit mode: values refresh once a second and the rev bar stands still, so dragging
 		 * gets the CPU (13 FPS with live values, measured 2026-12-04).
 		 */
 		if (!s_editing) {
-			update_course(slow);
+			update_grid((int)page, slow);
 		} else if (s_tick % 40 == 0) {
-			update_course(true);
+			update_grid((int)page, true);
 		}
 	}
 	if (!slow) {
@@ -717,17 +603,8 @@ static void refresh_cb(lv_timer_t* t) {
 
 	update_status_bar();
 	update_button_bar();
-	switch (page) {
-	case PAGE_MODES: update_modes(); break;
-	case PAGE_TEMP:
-		for (int i = 0; i < KLM_TEMP_COUNT; i++) tile_update(&t_tiles[i], true);
-		break;
-	case PAGE_EGT:
-		for (int i = 0; i < KLM_EGT_COUNT; i++) tile_update(&e_tiles[i], true);
-		break;
-	case PAGE_CRUISE: update_cruise(); break;
-	case PAGE_DIAG: update_diag(); break;
-	default: break;
+	if (page == PAGE_DIAG) {
+		update_diag();
 	}
 }
 
@@ -751,12 +628,10 @@ void ui_create(void) {
 	lv_tabview_set_tab_bar_size(s_tabview, 0);
 	lv_obj_add_flag(lv_tabview_get_tab_bar(s_tabview), LV_OBJ_FLAG_HIDDEN);
 
-	create_course(add_page(PAGE_NAMES[PAGE_COURSE]));
-	create_modes(add_page(PAGE_NAMES[PAGE_MODES]));
-	create_temps(add_page(PAGE_NAMES[PAGE_TEMP]));
-	create_egt(add_page(PAGE_NAMES[PAGE_EGT]));
-	create_cruise(add_page(PAGE_NAMES[PAGE_CRUISE]));
-	create_diag(add_page(PAGE_NAMES[PAGE_DIAG]));
+	for (int p = 0; p < USER_PAGES; p++) {
+		create_grid(p, add_page(page_name(p)));
+	}
+	create_diag(add_page("DIAG"));
 
 	create_status_bar(scr);
 	create_edit_bar(scr);

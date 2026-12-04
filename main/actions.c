@@ -204,3 +204,96 @@ bool action_value_text(const action_t* a, const klm_ecu_state_t* e, char* buf, s
 	}
 	return false;
 }
+
+/* ------------------------------------------------------------------ indicators */
+
+#define IND_ALS_BG 0x4A1B0C
+#define IND_ALS_FG 0xF0997B
+#define IND_BLUE_BG 0x0C447C
+#define IND_BLUE_FG 0xB5D4F4
+#define IND_WARN_BG 0x633806
+#define IND_WARN_FG 0xFAC775
+#define IND_RED_BG 0x501313
+#define IND_RED_FG 0xF7C1C1
+#define IND_OK_BG 0x173404
+#define IND_OK_FG 0xC0DD97
+
+
+static const indicator_t s_ind[] = {
+	{ IND_ALS_TUNE, "ALS tune", "ALS", IND_ALS_BG, IND_ALS_FG },
+	{ IND_ALS_SWITCH, "ALS switch", "ALS", IND_ALS_BG, IND_ALS_FG },
+	{ IND_ALS_ACTIVE, "ALS actif", "ALS", IND_ALS_BG, IND_ALS_FG },
+	{ IND_ALS_IDLE, "ALS idle", "ALS", IND_ALS_BG, IND_ALS_FG },
+	{ IND_ALS_TIMEOUT, "ALS temps max", "ALS", IND_WARN_BG, IND_WARN_FG },
+	{ IND_LAUNCH_ARMED, "Launch arme", "Launch / TC", IND_BLUE_BG, IND_BLUE_FG },
+	{ IND_LAUNCH_ACTIVE, "Launch actif", "Launch / TC", IND_BLUE_BG, IND_BLUE_FG },
+	{ IND_FLAT_SHIFT, "Flat shift", "Launch / TC", IND_BLUE_BG, IND_BLUE_FG },
+	{ IND_TC_ON, "TC actif", "Launch / TC", IND_BLUE_BG, IND_BLUE_FG },
+	{ IND_TC_ACTIVE, "TC intervient", "Launch / TC", IND_WARN_BG, IND_WARN_FG },
+	{ IND_PIT, "Pit limiter", "Moteur", IND_WARN_BG, IND_WARN_FG },
+	{ IND_MAP2, "Map 2", "Moteur", IND_BLUE_BG, IND_BLUE_FG },
+	{ IND_DFCO, "DFCO", "Moteur", IND_BLUE_BG, IND_BLUE_FG },
+	{ IND_FAN1, "Ventilo 1", "Moteur", IND_OK_BG, IND_OK_FG },
+	{ IND_FAN2, "Ventilo 2", "Moteur", IND_OK_BG, IND_OK_FG },
+	{ IND_PUMP, "Pompe", "Moteur", IND_OK_BG, IND_OK_FG },
+	{ IND_CUT, "Coupure", "Moteur", IND_RED_BG, IND_RED_FG },
+	{ IND_CEL, "Check engine", "Moteur", IND_WARN_BG, IND_WARN_FG },
+	{ IND_SHIFT, "Shift light", "Moteur", IND_RED_BG, IND_RED_FG },
+	{ IND_LINK, "Liaison dash", "Moteur", IND_OK_BG, IND_OK_FG },
+	{ IND_CRUISE, "Cruise", "Cruise", IND_OK_BG, IND_OK_FG },
+};
+
+#define IND_TOTAL ((int)(sizeof(s_ind) / sizeof(s_ind[0])))
+
+int indicator_count(void) {
+	return IND_TOTAL;
+}
+
+const indicator_t* indicator_at(int index) {
+	return index >= 0 && index < IND_TOTAL ? &s_ind[index] : NULL;
+}
+
+const indicator_t* indicator_get(uint16_t id) {
+	for (int i = 0; i < IND_TOTAL; i++) {
+		if (s_ind[i].id == id) {
+			return &s_ind[i];
+		}
+	}
+	return NULL;
+}
+
+int indicator_state(const indicator_t* ind, const klm_ecu_state_t* e, char* text, size_t n) {
+	if (!ind) {
+		snprintf(text, n, "--");
+		return 0;
+	}
+	snprintf(text, n, "%s", ind->name);
+	switch (ind->id) {
+	case IND_ALS_TUNE: return e->als_enabled;
+	case IND_ALS_SWITCH: return e->als_switch;
+	case IND_ALS_ACTIVE: return e->als_active;
+	case IND_ALS_IDLE: return e->als_armed_idle;
+	case IND_ALS_TIMEOUT: return e->als_timed_out;
+	case IND_LAUNCH_ARMED: return e->launch_armed;
+	case IND_LAUNCH_ACTIVE: return e->launch_active;
+	case IND_FLAT_SHIFT: return e->flat_shift;
+	case IND_TC_ON: return e->tc_enabled;
+	case IND_TC_ACTIVE: return e->tc_active;
+	case IND_PIT: return e->pit_limiter;
+	case IND_MAP2: return e->table_switch;
+	case IND_DFCO: return e->dfco;
+	case IND_FAN1: return e->fan1;
+	case IND_FAN2: return e->fan2;
+	case IND_PUMP: return e->fuel_pump;
+	case IND_CUT: return e->cut_active;
+	case IND_CEL: return e->check_engine;
+	case IND_SHIFT: return e->shift_light;
+	case IND_LINK: return e->dash_link_ok;
+	case IND_CRUISE: {
+		static const char* words[4] = { "Cruise off", "Cruise arme", "Cruise engage", "Cruise suspendu" };
+		snprintf(text, n, "%s", e->cruise_state < 4 ? words[e->cruise_state] : "Cruise ?");
+		return e->cruise_state == 2;
+	}
+	default: return 0;
+	}
+}

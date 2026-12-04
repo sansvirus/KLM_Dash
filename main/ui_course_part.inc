@@ -1,7 +1,8 @@
 /*
- * COURSE page as a snapped grid (layout.h): rev counter, gear, value tiles and button tiles,
- * placed and sized freely. Edit mode: long press a tile (or DIAG > "Modifier COURSE"), drag to
- * move, tap to set content / size / alarms, tap a bottom-bar button to change its action.
+ * Every user page is a snapped grid (layout.h): rev counter, gear, value, button and status
+ * tiles, placed and sized freely. Edit mode: long press a tile or an empty spot of the page (or
+ * DIAG > "Modifier les pages"), drag to move, tap to set content / size / alarms, tap a
+ * bottom-bar button to change its action, tap the page name to rename it. < > switch pages.
  * Included by ui.c: it shares ui.c's helpers (box, label, tile_t, set_* caches, s_snap).
  */
 
@@ -233,14 +234,16 @@ static void modal_cancel_cb(lv_event_t* e) {
  */
 #define CHOOSER_MAX_CATS 16
 
+enum { CHOOSE_VALUE, CHOOSE_ACTION, CHOOSE_STATUS };
+
 typedef struct {
-	bool actions;            /* false: channels */
+	uint8_t kind;            /* CHOOSE_* */
 	int cat;                 /* selected category index */
 	int cat_count;
 	const char* cat_names[CHOOSER_MAX_CATS];
 	lv_obj_t* cats;
 	lv_obj_t* grid;
-	uint16_t selected;       /* channel id or action id */
+	uint16_t selected;       /* channel, action or indicator id */
 	void (*on_change)(void);
 } chooser_t;
 
@@ -248,15 +251,19 @@ static chooser_t s_ch;
 static const char* CAT_NAMES[CAT_COUNT] = { "Moteur", "Melange", "Pression", "Temp", "Elec", "ALS", "Essence" };
 
 static int chooser_cat_of(uint16_t id) {
-	if (!s_ch.actions) {
+	if (s_ch.kind == CHOOSE_VALUE) {
 		return channel_get((uint8_t)id)->cat;
 	}
-	const action_t* a = action_get(id);
-	if (!a) {
-		return 0;
+	const char* group = NULL;
+	if (s_ch.kind == CHOOSE_ACTION) {
+		const action_t* a = action_get(id);
+		group = a ? a->group : NULL;
+	} else {
+		const indicator_t* ind = indicator_get(id);
+		group = ind ? ind->group : NULL;
 	}
-	for (int i = 0; i < s_ch.cat_count; i++) {
-		if (strcmp(s_ch.cat_names[i], a->group) == 0) {
+	for (int i = 0; group && i < s_ch.cat_count; i++) {
+		if (strcmp(s_ch.cat_names[i], group) == 0) {
 			return i;
 		}
 	}
@@ -299,7 +306,15 @@ static void chooser_fill(void) {
 	for (int i = 0; i < s_ch.cat_count; i++) {
 		chooser_button(s_ch.cats, s_ch.cat_names[i], i == s_ch.cat, C_DIM, 96, 34, chooser_cat_cb, (uintptr_t)i);
 	}
-	if (s_ch.actions) {
+	if (s_ch.kind == CHOOSE_STATUS) {
+		for (int i = 0; i < indicator_count(); i++) {
+			const indicator_t* ind = indicator_at(i);
+			if (strcmp(ind->group, s_ch.cat_names[s_ch.cat]) != 0) {
+				continue;
+			}
+			chooser_button(s_ch.grid, ind->name, ind->id == s_ch.selected, HEX(ind->on_fg), 96, 44, chooser_pick_cb, ind->id);
+		}
+	} else if (s_ch.kind == CHOOSE_ACTION) {
 		chooser_button(s_ch.grid, "-- vide --", s_ch.selected == ACTION_NONE, C_DIM, 96, 44, chooser_pick_cb, ACTION_NONE);
 		for (int i = 0; i < action_count(); i++) {
 			const action_t* a = action_at(i);
@@ -333,17 +348,24 @@ static lv_obj_t* flex_wrap(lv_obj_t* parent, int w, int h, int gap) {
 }
 
 /* Builds the chooser in `parent` (w x h). */
-static void chooser_create(lv_obj_t* parent, int w, int h, bool actions, uint16_t selected, void (*on_change)(void)) {
+static void chooser_add_group(const char* g) {
+	if (s_ch.cat_count < CHOOSER_MAX_CATS && (s_ch.cat_count == 0 || strcmp(s_ch.cat_names[s_ch.cat_count - 1], g) != 0)) {
+		s_ch.cat_names[s_ch.cat_count++] = g;
+	}
+}
+
+static void chooser_create(lv_obj_t* parent, int w, int h, uint8_t kind, uint16_t selected, void (*on_change)(void)) {
 	memset(&s_ch, 0, sizeof(s_ch));
-	s_ch.actions = actions;
+	s_ch.kind = kind;
 	s_ch.selected = selected;
 	s_ch.on_change = on_change;
-	if (actions) {
-		for (int i = 0; i < action_count() && s_ch.cat_count < CHOOSER_MAX_CATS; i++) {
-			const char* g = action_at(i)->group;
-			if (s_ch.cat_count == 0 || strcmp(s_ch.cat_names[s_ch.cat_count - 1], g) != 0) {
-				s_ch.cat_names[s_ch.cat_count++] = g;
-			}
+	if (kind == CHOOSE_ACTION) {
+		for (int i = 0; i < action_count(); i++) {
+			chooser_add_group(action_at(i)->group);
+		}
+	} else if (kind == CHOOSE_STATUS) {
+		for (int i = 0; i < indicator_count(); i++) {
+			chooser_add_group(indicator_at(i)->group);
 		}
 	} else {
 		for (int i = 0; i < CAT_COUNT; i++) {
@@ -351,7 +373,8 @@ static void chooser_create(lv_obj_t* parent, int w, int h, bool actions, uint16_
 		}
 	}
 	s_ch.cat = chooser_cat_of(selected);
-	const int cats_h = actions ? 3 * 34 + 2 * 6 : 2 * 34 + 6;
+	const int rows = (s_ch.cat_count + 3) / 4; /* 4 category pills per 430 px row */
+	const int cats_h = rows * 34 + (rows - 1) * 6;
 	s_ch.cats = flex_wrap(parent, w, cats_h, 6);
 	lv_obj_align(s_ch.cats, LV_ALIGN_TOP_LEFT, 0, 0);
 	lv_obj_t* sep = box(parent, C_PILL, 0);
@@ -374,13 +397,29 @@ typedef struct {
 	int32_t rpm_range;
 	lv_obj_t *gear, *speed;      /* ITEM_GEAR */
 	action_btn_t btn;            /* ITEM_BUTTON */
+	lv_obj_t* status;            /* ITEM_STATUS label */
+	uint16_t status_id;
+	bool status_custom;          /* custom text replaces the indicator name */
+	uint32_t st_bg_cache, st_fg_cache;
 	uint32_t edit_cache;
 } item_view_t;
 
-static lv_obj_t* s_course_page;
-static item_view_t s_views[LAYOUT_MAX];
-static int s_view_count;
-static lv_obj_t* s_grid_marks[GRID_COLS * GRID_ROWS];
+typedef struct {
+	lv_obj_t* page;
+	item_view_t views[LAYOUT_MAX];
+	int count;
+	lv_obj_t* marks[GRID_COLS * GRID_ROWS];
+} grid_page_t;
+
+static grid_page_t s_grids[USER_PAGES];
+static int s_gp; /* page being edited */
+
+static layout_t* page_layout(int p) {
+	return &settings()->pages[p];
+}
+
+/* event user data: page in bits 8+, item index in bits 0-7 */
+#define ITEM_UD(p, i) ((void*)(uintptr_t)(((p) << 8) | (i)))
 
 static void item_event_cb(lv_event_t* e);
 
@@ -388,13 +427,13 @@ static void item_event_cb(lv_event_t* e);
  * Rev counter tile, sized from its grid span (gw x gh cells), not from pixels: a 2-cell tile
  * with the 48 px font overlapped its "tr/min limite" text (photo 2026-12-04).
  */
-static void build_rpm(item_view_t* v, int w, int h, int gw, int gh) {
+static void build_rpm(lv_obj_t* parent, item_view_t* v, int w, int h, int gw, int gh) {
 	const lv_font_t* font = gh >= 2 ? &lv_font_montserrat_48
 		: gw >= 4 ? &lv_font_montserrat_48
 		: gw == 3 ? &lv_font_montserrat_36
 		: &lv_font_montserrat_28;
 	v->rpm_show_limit = gw >= 3;
-	v->root = box(s_course_page, C_TILE, TILE_RADIUS);
+	v->root = box(parent, C_TILE, TILE_RADIUS);
 	lv_obj_set_size(v->root, w, h);
 	lv_obj_set_style_pad_all(v->root, 10, 0);
 	v->rpm_value = label(v->root, font, C_TEXT, "----");
@@ -411,8 +450,8 @@ static void build_rpm(item_view_t* v, int w, int h, int gw, int gh) {
 	lv_obj_set_style_radius(v->rpm_bar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
 }
 
-static void build_gear(item_view_t* v, int w, int h) {
-	v->root = box(s_course_page, C_TILE, TILE_RADIUS);
+static void build_gear(lv_obj_t* parent, item_view_t* v, int w, int h) {
+	v->root = box(parent, C_TILE, TILE_RADIUS);
 	lv_obj_set_size(v->root, w, h);
 	v->gear = label(v->root, &lv_font_montserrat_48, C_TEXT, "N");
 	v->speed = label(v->root, &lv_font_montserrat_20, HEX(0x5DCAA5), "---");
@@ -434,35 +473,68 @@ static const lv_font_t* value_font(int gw, int gh) {
 	return &lv_font_montserrat_28;
 }
 
-static void update_course(bool slow);
-
-static void rebuild_course(void) {
-	for (int i = 0; i < s_view_count; i++) {
-		lv_obj_delete(s_views[i].root);
+/* On/off indicator; colours and text come from update_status(). */
+static void build_status(lv_obj_t* parent, item_view_t* v, const layout_item_t* it, int w, int h) {
+	v->root = box(parent, C_PILL, h < 90 ? 18 : TILE_RADIUS);
+	lv_obj_set_size(v->root, w, h);
+	const lv_font_t* font = it->h >= 2 ? &lv_font_montserrat_28 : (it->w >= 2 ? &lv_font_montserrat_20 : &lv_font_montserrat_16);
+	v->status = label(v->root, font, C_SUBTLE, "");
+	lv_obj_set_width(v->status, w - 12);
+	lv_obj_set_style_text_align(v->status, LV_TEXT_ALIGN_CENTER, 0);
+	lv_label_set_long_mode(v->status, LV_LABEL_LONG_WRAP);
+	lv_obj_center(v->status);
+	v->status_id = it->id;
+	v->status_custom = it->label[0] != 0;
+	if (v->status_custom) {
+		lv_label_set_text(v->status, it->label);
 	}
-	memset(s_views, 0, sizeof(s_views));
-	s_view_count = 0;
+}
 
-	const layout_t* l = &settings()->layout;
+static void update_status(item_view_t* v) {
+	const indicator_t* ind = indicator_get(v->status_id);
+	char text[24];
+	const bool on = indicator_state(ind, &s_snap.ecu, text, sizeof(text)) == 1 && s_snap.ecu_link_ok;
+	if (!v->status_custom) {
+		set_text(v->status, text);
+	}
+	set_bg(v->root, &v->st_bg_cache, on && ind ? HEX(ind->on_bg) : C_PILL, 0);
+	set_fg(v->status, &v->st_fg_cache, on && ind ? HEX(ind->on_fg) : C_SUBTLE);
+}
+
+static void update_grid(int p, bool slow);
+
+static void rebuild_grid(int p) {
+	grid_page_t* g = &s_grids[p];
+	for (int i = 0; i < g->count; i++) {
+		lv_obj_delete(g->views[i].root);
+	}
+	memset(g->views, 0, sizeof(g->views));
+	g->count = 0;
+
+	const bool editing = s_editing && p == s_gp;
+	const layout_t* l = page_layout(p);
 	for (int i = 0; i < l->count; i++) {
 		const layout_item_t* it = &l->items[i];
-		item_view_t* v = &s_views[s_view_count++];
+		item_view_t* v = &g->views[g->count++];
 		v->type = it->type;
 		const int w = span_px_w(it->w), h = span_px_h(it->h);
 		switch (it->type) {
 		case ITEM_RPM:
-			build_rpm(v, w, h, it->w, it->h);
+			build_rpm(g->page, v, w, h, it->w, it->h);
 			break;
 		case ITEM_GEAR:
-			build_gear(v, w, h);
+			build_gear(g->page, v, w, h);
+			break;
+		case ITEM_STATUS:
+			build_status(g->page, v, it, w, h);
 			break;
 		case ITEM_BUTTON:
-			action_btn_create(&v->btn, s_course_page, w, h, it->h >= 2 || it->w >= 2);
+			action_btn_create(&v->btn, g->page, w, h, it->h >= 2 || it->w >= 2);
 			action_btn_bind(&v->btn, it->id, it->label);
 			v->root = v->btn.obj;
 			break;
 		default:
-			v->tile = tile_create(s_course_page, w, h, value_font(it->w, it->h));
+			v->tile = tile_create(g->page, w, h, value_font(it->w, it->h));
 			tile_bind(&v->tile, (uint8_t)it->id, it->alarm_lo, it->alarm_hi);
 			if (it->label[0]) {
 				lv_label_set_text(v->tile.title, it->label);
@@ -477,25 +549,41 @@ static void rebuild_course(void) {
 			LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST, LV_EVENT_LONG_PRESSED,
 		};
 		for (size_t k = 0; k < sizeof(codes) / sizeof(codes[0]); k++) {
-			lv_obj_add_event_cb(v->root, item_event_cb, codes[k], (void*)(uintptr_t)i);
+			lv_obj_add_event_cb(v->root, item_event_cb, codes[k], ITEM_UD(p, i));
 		}
-		if (s_editing) {
+		if (editing) {
 			lv_obj_set_style_outline_width(v->root, 2, 0);
 			lv_obj_set_style_outline_color(v->root, C_EDIT, 0);
 			lv_obj_set_style_outline_pad(v->root, 1, 0);
 		}
 	}
 	/* fresh tiles show "--" until the next refresh: fill them now */
-	update_course(true);
+	update_grid(p, true);
 }
 
-static void rebuild_async(void* p) {
-	(void)p;
-	rebuild_course();
+static void rebuild_all_grids(void) {
+	for (int p = 0; p < USER_PAGES; p++) {
+		rebuild_grid(p);
+	}
 }
 
-static void create_course(lv_obj_t* page) {
-	s_course_page = page;
+/* user data: page */
+static void rebuild_async(void* ud) {
+	rebuild_grid((int)(uintptr_t)ud);
+}
+
+/* Long press on an empty spot of a page: edit mode, so an empty page can be filled. */
+static void page_long_cb(lv_event_t* e) {
+	if (!s_editing && lv_event_get_target(e) == lv_event_get_current_target(e)) {
+		enter_edit();
+	}
+}
+
+static void create_grid(int p, lv_obj_t* page) {
+	grid_page_t* g = &s_grids[p];
+	g->page = page;
+	lv_obj_add_flag(page, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_event_cb(page, page_long_cb, LV_EVENT_LONG_PRESSED, NULL);
 	/* faint cell outlines, only shown while editing */
 	for (int y = 0; y < GRID_ROWS; y++) {
 		for (int x = 0; x < GRID_COLS; x++) {
@@ -506,10 +594,10 @@ static void create_course(lv_obj_t* page) {
 			lv_obj_set_style_border_color(m, HEX(0x2C3A44), 0);
 			lv_obj_remove_flag(m, LV_OBJ_FLAG_CLICKABLE);
 			lv_obj_add_flag(m, LV_OBJ_FLAG_HIDDEN);
-			s_grid_marks[y * GRID_COLS + x] = m;
+			g->marks[y * GRID_COLS + x] = m;
 		}
 	}
-	rebuild_course();
+	rebuild_grid(p);
 }
 
 static const char* gear_text(int8_t gear) {
@@ -548,10 +636,11 @@ static void update_rpm(item_view_t* v, bool slow) {
 	}
 }
 
-static void update_course(bool slow) {
+static void update_grid(int p, bool slow) {
 	const klm_ecu_state_t* e = &s_snap.ecu;
-	for (int i = 0; i < s_view_count; i++) {
-		item_view_t* v = &s_views[i];
+	grid_page_t* g = &s_grids[p];
+	for (int i = 0; i < g->count; i++) {
+		item_view_t* v = &g->views[i];
 		if (v->type == ITEM_RPM) {
 			update_rpm(v, slow);
 			continue;
@@ -569,6 +658,9 @@ static void update_course(bool slow) {
 		}
 		case ITEM_BUTTON:
 			action_btn_update(&v->btn);
+			break;
+		case ITEM_STATUS:
+			update_status(v);
 			break;
 		default:
 			tile_update(&v->tile, false);
@@ -592,6 +684,10 @@ static const char* panel_default_name(void) {
 	case ITEM_BUTTON: {
 		const action_t* a = action_get(it->id);
 		return a ? a->name : "-- vide --";
+	}
+	case ITEM_STATUS: {
+		const indicator_t* ind = indicator_get(it->id);
+		return ind ? ind->name : "--";
 	}
 	case ITEM_RPM: return "Compte-tours";
 	default: return "Rapport + vitesse";
@@ -646,7 +742,7 @@ static void panel_size_cb(lv_event_t* e) {
 		lv_label_set_text(s_panel_msg, "Taille minimale");
 		return;
 	}
-	if (!layout_fits(&settings()->layout, s_panel_index, s_panel_item.x, s_panel_item.y, w, h)) {
+	if (!layout_fits(page_layout(s_gp), s_panel_index, s_panel_item.x, s_panel_item.y, w, h)) {
 		lv_label_set_text(s_panel_msg, "Pas de place : deplace d'abord la tuile");
 		return;
 	}
@@ -675,7 +771,10 @@ static void panel_alarm_cb(lv_event_t* e) {
 	panel_refresh();
 }
 
-/* ---- custom text: on-screen keyboard over the panel */
+/* ---- on-screen keyboard (custom tile text, page names) */
+
+/* text: the typed text, or NULL for the "Auto" button */
+static void (*s_kb_done)(const char* text);
 
 static void kb_close(void) {
 	if (s_kb_layer) {
@@ -688,9 +787,10 @@ static void kb_close(void) {
 static void kb_event_cb(lv_event_t* e) {
 	const lv_event_code_t code = lv_event_get_code(e);
 	if (code == LV_EVENT_READY) {
-		snprintf(s_panel_item.label, sizeof(s_panel_item.label), "%s", lv_textarea_get_text(s_kb_ta));
+		char text[LAYOUT_LABEL_LEN];
+		snprintf(text, sizeof(text), "%s", lv_textarea_get_text(s_kb_ta));
 		kb_close();
-		panel_refresh();
+		if (s_kb_done) s_kb_done(text);
 	} else if (code == LV_EVENT_CANCEL) {
 		kb_close();
 	}
@@ -698,28 +798,27 @@ static void kb_event_cb(lv_event_t* e) {
 
 static void kb_clear_cb(lv_event_t* e) {
 	(void)e;
-	s_panel_item.label[0] = 0;
 	kb_close();
-	panel_refresh();
+	if (s_kb_done) s_kb_done(NULL);
 }
 
-static void panel_text_cb(lv_event_t* e) {
-	(void)e;
+static void kb_open(const char* title, const char* initial, int max_len, const char* clear_text, void (*done)(const char* text)) {
 	kb_close();
+	s_kb_done = done;
 	s_kb_layer = box(lv_layer_top(), C_BG, 0);
 	lv_obj_set_size(s_kb_layer, BOARD_LCD_H_RES, BOARD_LCD_V_RES);
 	lv_obj_add_flag(s_kb_layer, LV_OBJ_FLAG_CLICKABLE);
 
-	lv_obj_t* t = label(s_kb_layer, &lv_font_montserrat_16, C_DIM, "Texte affiche (11 caracteres max, vide = automatique)");
+	lv_obj_t* t = label(s_kb_layer, &lv_font_montserrat_16, C_DIM, title);
 	lv_obj_align(t, LV_ALIGN_TOP_LEFT, 20, 14);
 	s_kb_ta = lv_textarea_create(s_kb_layer);
 	lv_obj_set_size(s_kb_ta, 520, 60);
 	lv_obj_align(s_kb_ta, LV_ALIGN_TOP_LEFT, 20, 44);
 	lv_textarea_set_one_line(s_kb_ta, true);
-	lv_textarea_set_max_length(s_kb_ta, LAYOUT_LABEL_LEN - 1);
+	lv_textarea_set_max_length(s_kb_ta, (uint32_t)max_len);
 	lv_obj_set_style_text_font(s_kb_ta, &lv_font_montserrat_28, 0);
-	lv_textarea_set_text(s_kb_ta, s_panel_item.label[0] ? s_panel_item.label : panel_default_name());
-	lv_obj_t* clear = pill_button(s_kb_layer, "Auto", 200, 56, C_PILL);
+	lv_textarea_set_text(s_kb_ta, initial);
+	lv_obj_t* clear = pill_button(s_kb_layer, clear_text, 200, 56, C_PILL);
 	lv_obj_align(clear, LV_ALIGN_TOP_RIGHT, -20, 46);
 	lv_obj_add_event_cb(clear, kb_clear_cb, LV_EVENT_CLICKED, NULL);
 
@@ -730,6 +829,17 @@ static void panel_text_cb(lv_event_t* e) {
 	lv_keyboard_set_textarea(kb, s_kb_ta);
 	lv_obj_add_event_cb(kb, kb_event_cb, LV_EVENT_READY, NULL);
 	lv_obj_add_event_cb(kb, kb_event_cb, LV_EVENT_CANCEL, NULL);
+}
+
+static void panel_text_done(const char* text) {
+	snprintf(s_panel_item.label, sizeof(s_panel_item.label), "%s", text ? text : "");
+	panel_refresh();
+}
+
+static void panel_text_cb(lv_event_t* e) {
+	(void)e;
+	kb_open("Texte affiche (11 caracteres max, vide = automatique)",
+		s_panel_item.label[0] ? s_panel_item.label : panel_default_name(), LAYOUT_LABEL_LEN - 1, "Auto", panel_text_done);
 }
 
 /* ---- validate / delete / cancel */
@@ -745,12 +855,12 @@ static void panel_ok_cb(lv_event_t* e) {
 		modal_close();
 		return;
 	}
-	if (s_panel_index < st->layout.count) {
-		st->layout.items[s_panel_index] = s_panel_item;
+	if (s_panel_index < page_layout(s_gp)->count) {
+		page_layout(s_gp)->items[s_panel_index] = s_panel_item;
 		settings_save(st);
 	}
 	modal_close();
-	rebuild_course();
+	rebuild_grid(s_gp);
 }
 
 static void panel_delete_cb(lv_event_t* e) {
@@ -762,10 +872,10 @@ static void panel_delete_cb(lv_event_t* e) {
 		panel_ok_cb(e);
 		return;
 	}
-	layout_remove(&settings()->layout, s_panel_index);
+	layout_remove(page_layout(s_gp), s_panel_index);
 	settings_save(settings());
 	modal_close();
-	rebuild_course();
+	rebuild_grid(s_gp);
 }
 
 static lv_obj_t* small_row(lv_obj_t* parent, const char* title) {
@@ -782,7 +892,7 @@ static void build_panel(const char* title) {
 	const int inner_h = BOARD_LCD_V_RES - 20 - 28;
 	s_panel_size = s_panel_lo = s_panel_hi = NULL;
 
-	const bool choose = s_panel_item.type == ITEM_VALUE || s_panel_item.type == ITEM_BUTTON;
+	const bool choose = s_panel_item.type == ITEM_VALUE || s_panel_item.type == ITEM_BUTTON || s_panel_item.type == ITEM_STATUS;
 	if (choose) {
 		lv_obj_t* left = lv_obj_create(panel);
 		lv_obj_set_size(left, 430, inner_h);
@@ -791,7 +901,9 @@ static void build_panel(const char* title) {
 		lv_obj_set_style_border_width(left, 0, 0);
 		lv_obj_set_style_pad_all(left, 0, 0);
 		lv_obj_remove_flag(left, LV_OBJ_FLAG_SCROLLABLE);
-		chooser_create(left, 430, inner_h, s_panel_item.type == ITEM_BUTTON, s_panel_item.id, panel_chooser_changed);
+		const uint8_t kind = s_panel_item.type == ITEM_BUTTON ? CHOOSE_ACTION
+			: s_panel_item.type == ITEM_STATUS ? CHOOSE_STATUS : CHOOSE_VALUE;
+		chooser_create(left, 430, inner_h, kind, s_panel_item.id, panel_chooser_changed);
 	}
 
 	lv_obj_t* right = lv_obj_create(panel);
@@ -858,13 +970,15 @@ static void build_panel(const char* title) {
 }
 
 static void open_item_panel(int index) {
-	layout_t* l = &settings()->layout;
+	layout_t* l = page_layout(s_gp);
 	if (index < 0 || index >= l->count) {
 		return;
 	}
 	s_panel_index = index;
 	s_panel_item = l->items[index];
-	build_panel(s_panel_item.type == ITEM_BUTTON ? "Bouton" : (s_panel_item.type == ITEM_VALUE ? "Valeur" : "Tuile"));
+	build_panel(s_panel_item.type == ITEM_BUTTON ? "Bouton"
+		: s_panel_item.type == ITEM_VALUE ? "Valeur"
+		: s_panel_item.type == ITEM_STATUS ? "Etat (voyant)" : "Tuile");
 }
 
 static void open_bar_panel(int slot) {
@@ -889,16 +1003,20 @@ static int32_t s_drag_dx, s_drag_dy;
 static bool s_dragged;
 
 static void item_event_cb(lv_event_t* e) {
-	const int i = (int)(uintptr_t)lv_event_get_user_data(e);
+	const uintptr_t ud = (uintptr_t)lv_event_get_user_data(e);
+	const int p = (int)(ud >> 8), i = (int)(ud & 0xFF);
 	const lv_event_code_t code = lv_event_get_code(e);
-	layout_t* l = &settings()->layout;
-	if (i >= l->count || i >= s_view_count) {
+	if (p >= USER_PAGES) {
+		return;
+	}
+	layout_t* l = page_layout(p);
+	if (i >= l->count || i >= s_grids[p].count) {
 		return;
 	}
 	const layout_item_t* it = &l->items[i];
-	lv_obj_t* o = s_views[i].root;
+	lv_obj_t* o = s_grids[p].views[i].root;
 
-	if (!s_editing) {
+	if (!s_editing || p != s_gp) {
 		/* buttons keep long press for themselves (PIT is hold-to-activate) */
 		if (code == LV_EVENT_LONG_PRESSED && it->type != ITEM_BUTTON) {
 			enter_edit();
@@ -933,7 +1051,7 @@ static void item_event_cb(lv_event_t* e) {
 			if (layout_move(l, i, (int)lroundf(fx), (int)lroundf(fy))) {
 				settings_save(settings());
 			}
-			lv_async_call(rebuild_async, NULL);
+			lv_async_call(rebuild_async, (void*)(uintptr_t)p);
 		} else {
 			lv_async_call(open_item_panel_async, (void*)(uintptr_t)i);
 		}
@@ -941,7 +1059,7 @@ static void item_event_cb(lv_event_t* e) {
 		break;
 	case LV_EVENT_PRESS_LOST:
 		s_dragged = false;
-		lv_async_call(rebuild_async, NULL);
+		lv_async_call(rebuild_async, (void*)(uintptr_t)p);
 		break;
 	default:
 		break;
@@ -979,20 +1097,30 @@ static void update_button_bar(void) {
 /* ------------------------------------------------------------------ edit mode */
 
 static lv_obj_t* s_edit_bar;
+static lv_obj_t* s_edit_name; /* page name button label */
 
-static void set_edit_visuals(bool on) {
+static void show_marks(int p, bool on) {
 	for (int k = 0; k < GRID_COLS * GRID_ROWS; k++) {
 		if (on) {
-			lv_obj_remove_flag(s_grid_marks[k], LV_OBJ_FLAG_HIDDEN);
+			lv_obj_remove_flag(s_grids[p].marks[k], LV_OBJ_FLAG_HIDDEN);
 		} else {
-			lv_obj_add_flag(s_grid_marks[k], LV_OBJ_FLAG_HIDDEN);
+			lv_obj_add_flag(s_grids[p].marks[k], LV_OBJ_FLAG_HIDDEN);
 		}
 	}
+}
+
+static void edit_name_refresh(void) {
+	lv_label_set_text(s_edit_name, settings()->page_name[s_gp]);
+}
+
+static void set_edit_visuals(bool on) {
+	show_marks(s_gp, on);
 	lv_obj_t* content = lv_tabview_get_content(s_tabview);
 	if (on) {
 		lv_obj_remove_flag(content, LV_OBJ_FLAG_SCROLLABLE); /* no page swipe while dragging */
 		lv_obj_add_flag(s_status_bar, LV_OBJ_FLAG_HIDDEN);
 		lv_obj_remove_flag(s_edit_bar, LV_OBJ_FLAG_HIDDEN);
+		edit_name_refresh();
 	} else {
 		lv_obj_add_flag(content, LV_OBJ_FLAG_SCROLLABLE);
 		lv_obj_remove_flag(s_status_bar, LV_OBJ_FLAG_HIDDEN);
@@ -1003,14 +1131,17 @@ static void set_edit_visuals(bool on) {
 	}
 }
 
+/* Edits the page on screen; from DIAG, the first page. */
 static void enter_edit(void) {
 	if (s_editing) {
 		return;
 	}
+	const uint32_t active = lv_tabview_get_tab_active(s_tabview);
+	s_gp = active < USER_PAGES ? (int)active : 0;
 	s_editing = true;
-	lv_tabview_set_active(s_tabview, PAGE_COURSE, LV_ANIM_OFF);
+	lv_tabview_set_active(s_tabview, (uint32_t)s_gp, LV_ANIM_OFF);
 	set_edit_visuals(true);
-	lv_async_call(rebuild_async, NULL);
+	lv_async_call(rebuild_async, (void*)(uintptr_t)s_gp);
 }
 
 static void exit_edit_cb(lv_event_t* e) {
@@ -1018,7 +1149,20 @@ static void exit_edit_cb(lv_event_t* e) {
 	s_editing = false;
 	settings_save(settings());
 	set_edit_visuals(false);
-	lv_async_call(rebuild_async, NULL);
+	lv_async_call(rebuild_async, (void*)(uintptr_t)s_gp);
+}
+
+/* user data: -1 previous page, +1 next page (wraps, user pages only) */
+static void edit_page_cb(lv_event_t* e) {
+	const int dir = (int)(intptr_t)lv_event_get_user_data(e);
+	const int old = s_gp;
+	show_marks(old, false);
+	s_gp = (s_gp + dir + USER_PAGES) % USER_PAGES;
+	lv_tabview_set_active(s_tabview, (uint32_t)s_gp, LV_ANIM_OFF);
+	show_marks(s_gp, true);
+	edit_name_refresh();
+	rebuild_grid(old);  /* drop its edit outlines */
+	rebuild_grid(s_gp); /* add them here */
 }
 
 static void notice(const char* text) {
@@ -1033,13 +1177,13 @@ static void notice(const char* text) {
 }
 
 static void add_item(layout_item_t it) {
-	const int i = layout_add(&settings()->layout, it);
+	const int i = layout_add(page_layout(s_gp), it);
 	if (i < 0) {
 		notice("Plus de place sur la page : supprime ou reduis une tuile.");
 		return;
 	}
 	settings_save(settings());
-	rebuild_course();
+	rebuild_grid(s_gp);
 	open_item_panel(i);
 }
 
@@ -1051,6 +1195,12 @@ static void add_value_cb(lv_event_t* e) {
 static void add_button_cb(lv_event_t* e) {
 	(void)e;
 	layout_item_t it = { .type = ITEM_BUTTON, .w = 1, .h = 1, .id = ACTION_NONE, .alarm_lo = NAN, .alarm_hi = NAN };
+	add_item(it);
+}
+
+static void add_status_cb(lv_event_t* e) {
+	(void)e;
+	layout_item_t it = { .type = ITEM_STATUS, .w = 1, .h = 1, .id = IND_ALS_ACTIVE, .alarm_lo = NAN, .alarm_hi = NAN };
 	add_item(it);
 }
 
@@ -1066,29 +1216,103 @@ static void add_gear_cb(lv_event_t* e) {
 	add_item(it);
 }
 
-static void layout_reset_cb(lv_event_t* e) {
-	(void)e;
-	settings_default_layout(settings());
-	settings_default_bar(settings());
-	settings_save(settings());
-	memset(settings()->bar_label, 0, sizeof(settings()->bar_label));
-	settings_save(settings());
-	for (int i = 0; i < BAR_SLOTS; i++) {
-		action_btn_bind(&s_bar[i], settings()->bar[i], settings()->bar_label[i]);
+/* ---- page panel: rename, defaults */
+
+static void page_name_done(const char* text) {
+	dash_settings_t* st = settings();
+	if (text && text[0]) {
+		snprintf(st->page_name[s_gp], PAGE_NAME_LEN, "%s", text);
+	} else {
+		/* "Defaut" / empty: back to the original name */
+		snprintf(st->page_name[s_gp], PAGE_NAME_LEN, "%s", settings_default_page_name(s_gp));
 	}
-	rebuild_course();
+	settings_save(st);
+	tab_set_name(s_gp);
+	edit_name_refresh();
+	modal_close();
+}
+
+static void page_rename_cb(lv_event_t* e) {
+	(void)e;
+	kb_open("Nom de l'onglet (9 caracteres max, vide = nom d'origine)", settings()->page_name[s_gp],
+		PAGE_NAME_LEN - 1, "Defaut", page_name_done);
+}
+
+static void page_reset_cb(lv_event_t* e) {
+	(void)e;
+	dash_settings_t* st = settings();
+	char name[PAGE_NAME_LEN];
+	memcpy(name, st->page_name[s_gp], sizeof(name)); /* keep the user's name, reset the tiles */
+	settings_default_page(st, s_gp);
+	memcpy(st->page_name[s_gp], name, sizeof(name));
+	settings_save(st);
+	modal_close();
+	rebuild_grid(s_gp);
+}
+
+static void page_clear_cb(lv_event_t* e) {
+	(void)e;
+	page_layout(s_gp)->count = 0;
+	settings_save(settings());
+	modal_close();
+	rebuild_grid(s_gp);
+}
+
+static void bar_reset_cb(lv_event_t* e) {
+	(void)e;
+	dash_settings_t* st = settings();
+	settings_default_bar(st);
+	memset(st->bar_label, 0, sizeof(st->bar_label));
+	settings_save(st);
+	for (int i = 0; i < BAR_SLOTS; i++) {
+		action_btn_bind(&s_bar[i], st->bar[i], st->bar_label[i]);
+	}
+	modal_close();
+}
+
+static void page_panel_cb(lv_event_t* e) {
+	(void)e;
+	lv_obj_t* panel = modal_open(520, 400);
+	char title[48];
+	snprintf(title, sizeof(title), "Page %d : %s", s_gp + 1, settings()->page_name[s_gp]);
+	lv_obj_t* t = label(panel, &lv_font_montserrat_28, C_TEXT, title);
+	lv_obj_align(t, LV_ALIGN_TOP_LEFT, 6, 0);
+	lv_obj_t* col = row(panel, 490, 300, 10);
+	lv_obj_align(col, LV_ALIGN_BOTTOM_MID, 0, 0);
+	lv_obj_set_flex_flow(col, LV_FLEX_FLOW_ROW_WRAP);
+	lv_obj_add_event_cb(pill_button(col, "Renommer l'onglet", 480, 56, HEX(0x042C53)), page_rename_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(pill_button(col, "Page d'origine", 235, 56, C_PILL), page_reset_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(pill_button(col, "Page vide", 235, 56, HEX(0x501313)), page_clear_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(pill_button(col, "Barre du bas d'origine", 480, 56, C_PILL), bar_reset_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(pill_button(col, "Fermer", 480, 56, HEX(0x0F6E56)), modal_cancel_cb, LV_EVENT_CLICKED, NULL);
+}
+
+static lv_obj_t* edit_button(const char* text, int w, lv_color_t bg, lv_event_cb_t cb, void* ud) {
+	lv_obj_t* b = pill_button(s_edit_bar, text, w, 44, bg);
+	lv_obj_set_style_text_font(lv_obj_get_child(b, 0), &lv_font_montserrat_16, 0);
+	lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, ud);
+	return b;
 }
 
 static void create_edit_bar(lv_obj_t* scr) {
-	s_edit_bar = row(scr, BOARD_LCD_H_RES - 2 * PAD, STATUS_H, 6);
+	s_edit_bar = row(scr, BOARD_LCD_H_RES - 2 * PAD, STATUS_H, 4);
 	lv_obj_align(s_edit_bar, LV_ALIGN_TOP_MID, 0, 0);
 	lv_obj_set_flex_flow(s_edit_bar, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(s_edit_bar, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	lv_obj_add_event_cb(pill_button(s_edit_bar, "+ Valeur", 112, 44, HEX(0x042C53)), add_value_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_add_event_cb(pill_button(s_edit_bar, "+ Bouton", 112, 44, HEX(0x042C53)), add_button_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_add_event_cb(pill_button(s_edit_bar, "+ RPM", 88, 44, C_PILL), add_rpm_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_add_event_cb(pill_button(s_edit_bar, "+ Rapport", 108, 44, C_PILL), add_gear_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_add_event_cb(pill_button(s_edit_bar, "Defaut", 88, 44, C_PILL), layout_reset_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_add_event_cb(pill_button(s_edit_bar, "Fini", 88, 44, HEX(0x0F6E56)), exit_edit_cb, LV_EVENT_CLICKED, NULL);
+	/* page: < name > (tap the name: rename / defaults) */
+	edit_button("<", 44, C_PILL, edit_page_cb, (void*)(intptr_t)-1);
+	lv_obj_t* name = edit_button("", 124, HEX(0x185FA5), page_panel_cb, NULL);
+	s_edit_name = lv_obj_get_child(name, 0);
+	lv_obj_set_width(s_edit_name, 116);
+	lv_obj_set_style_text_align(s_edit_name, LV_TEXT_ALIGN_CENTER, 0);
+	lv_label_set_long_mode(s_edit_name, LV_LABEL_LONG_DOT);
+	lv_obj_center(s_edit_name);
+	edit_button(">", 44, C_PILL, edit_page_cb, (void*)(intptr_t)1);
+	edit_button("+ Valeur", 92, HEX(0x042C53), add_value_cb, NULL);
+	edit_button("+ Bouton", 92, HEX(0x042C53), add_button_cb, NULL);
+	edit_button("+ Etat", 76, HEX(0x042C53), add_status_cb, NULL);
+	edit_button("+ RPM", 74, C_PILL, add_rpm_cb, NULL);
+	edit_button("+ Rapport", 92, C_PILL, add_gear_cb, NULL);
+	edit_button("Fini", 82, HEX(0x0F6E56), exit_edit_cb, NULL);
 	lv_obj_add_flag(s_edit_bar, LV_OBJ_FLAG_HIDDEN);
 }

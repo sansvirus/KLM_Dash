@@ -102,7 +102,7 @@ void layout_sanitize(layout_t* l) {
 	for (int i = 0; i < l->count; i++) {
 		const layout_item_t* it = &l->items[i];
 		uint8_t mw, mh;
-		if (it->type < ITEM_VALUE || it->type > ITEM_BUTTON) {
+		if (it->type < ITEM_VALUE || it->type > ITEM_STATUS) {
 			continue;
 		}
 		layout_min_size(it->type, &mw, &mh);

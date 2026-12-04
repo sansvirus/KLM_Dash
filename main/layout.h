@@ -18,6 +18,7 @@ typedef enum {
 	ITEM_RPM = 2,    /* rev counter bar */
 	ITEM_GEAR = 3,   /* gear + speed */
 	ITEM_BUTTON = 4, /* an action (actions.h) */
+	ITEM_STATUS = 5, /* an on/off indicator (actions.h, indicator_t) */
 } item_type_t;
 
 typedef struct {
@@ -25,7 +26,7 @@ typedef struct {
 	uint8_t x, y;   /* top-left cell */
 	uint8_t w, h;   /* size in cells */
 	uint8_t reserved;
-	uint16_t id;    /* channel id (VALUE) or action id (BUTTON) */
+	uint16_t id;    /* channel id (VALUE), action id (BUTTON) or indicator id (STATUS) */
 	float alarm_lo; /* VALUE: NAN = off */
 	float alarm_hi;
 	char label[LAYOUT_LABEL_LEN]; /* custom text, "" = the channel / action name */

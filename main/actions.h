@@ -52,3 +52,27 @@ void actions_set_mixture_scale(float k);
 
 /* A live value worth showing under the name (lambda trim, ETB map, TC trim); false if none. */
 bool action_value_text(const action_t* a, const klm_ecu_state_t* e, char* buf, size_t n);
+
+/*
+ * Indicators: on/off states the ECU reports (status tiles). Ids are stored in NVS, never reuse.
+ */
+enum {
+	IND_ALS_TUNE = 1, IND_ALS_SWITCH = 2, IND_ALS_ACTIVE = 3, IND_ALS_IDLE = 4, IND_ALS_TIMEOUT = 5,
+	IND_LAUNCH_ARMED = 6, IND_LAUNCH_ACTIVE = 7, IND_FLAT_SHIFT = 8, IND_TC_ON = 9, IND_TC_ACTIVE = 10,
+	IND_PIT = 11, IND_MAP2 = 12, IND_DFCO = 13, IND_FAN1 = 14, IND_FAN2 = 15, IND_PUMP = 16,
+	IND_CUT = 17, IND_CEL = 18, IND_SHIFT = 19, IND_CRUISE = 20, IND_LINK = 21,
+};
+
+typedef struct {
+	uint16_t id;
+	const char* name;
+	const char* group;
+	uint32_t on_bg;
+	uint32_t on_fg;
+} indicator_t;
+
+int indicator_count(void);
+const indicator_t* indicator_at(int index);
+const indicator_t* indicator_get(uint16_t id);
+/* 1 on, 0 off. `text` gets the label to show (the name, or a state word for multi-state ones). */
+int indicator_state(const indicator_t* ind, const klm_ecu_state_t* e, char* text, size_t n);

@@ -20,7 +20,7 @@ Protocole CAN : « KLM Dash » v1.0, défini dans le fork `sansvirus/epicefi_fw`
 | `main/board_guition_5in.c` | Guition : rétroéclairage GPIO2, tactile sur GPIO19/20 |
 | `main/can_link.c` | TWAI à 500 kbit/s, réception, trame de commande à 20 Hz, récupération après bus-off |
 | `main/dash_state.c` | État partagé entre la tâche CAN et l'interface (mutex) |
-| `main/ui.c` | Interface LVGL 9 : pages COURSE, MODES, TEMP, EGT, CRUISE, DIAG et barre de boutons |
+| `main/ui.c` | Interface LVGL 9 : 5 pages-grilles personnalisables, page DIAG et barre de boutons |
 | `main/channels.c` | Catalogue des 40 valeurs affichables (nom, unité, couleur, plage, seuils par défaut) |
 | `main/settings.c` | Réglages enregistrés en flash (NVS) : choix des 9 tuiles, seuils, mode démo |
 
@@ -44,14 +44,14 @@ Waveshare : le CAN et l'USB natif de l'ESP32-S3 partagent GPIO19/20. Au démarra
 
 ## Utilisation
 
-- **Navigation** : onglets en haut à gauche (COURSE, MODES, TEMP, EGT, CRUISE, DIAG), réagissent dès l'appui ; ou glisse latéralement. En haut à droite : état ECU (ECU OK / LIEN / ECU -- / DEMO), CEL, CUT.
-- **Page COURSE** : grille de 6 × 4 cases. Par défaut : barre de régime (vert, orange à 1500 tr/min du limiteur, rouge clignotant au shift light), rapport et vitesse, puis 9 tuiles.
-- **Modifier la page COURSE** : appui long sur une tuile (pas sur un bouton), ou page DIAG > « Modifier COURSE ». En mode édition :
+- **Navigation** : onglets en haut à gauche (5 pages personnalisables + DIAG), réagissent dès l'appui ; ou glisse latéralement. En haut à droite : état ECU (ECU OK / LIEN / ECU -- / DEMO), CEL, CUT.
+- **Pages** : les 5 premières pages sont des grilles de 6 × 4 cases, toutes modifiables de la même façon. Par défaut elles reprennent les anciennes pages : COURSE (barre de régime, rapport, 9 tuiles), MODES (10 voyants ALS / launch / TC + 5 valeurs), TEMP (10 températures), EGT (8 EGT + max), CRUISE (état, consigne, vitesse, boutons cruise et PIT 2 / 3). DIAG reste fixe.
+- **Modifier une page** : appui long sur une tuile (pas sur un bouton) ou sur un endroit vide de la page, ou page DIAG > « Modifier les pages ». En mode édition :
   - **glisser** une tuile la déplace ; elle se cale sur la grille, et revient à sa place si elle chevauche une autre ;
   - **toucher** une tuile ouvre ses réglages : choix par catégorie (pastilles en haut, grille de choix dessous), **Texte** (11 caractères, clavier à l'écran, « Auto » = nom d'origine), largeur et hauteur en cases, alarmes (valeurs), puis **Valider**, Annuler ou Suppr. ;
-  - barre du haut : **+ Valeur**, **+ Bouton**, **+ RPM**, **+ Rapport**, **Defaut** (disposition d'origine), **Fini** ;
+  - barre du haut : **<** / **>** changent de page sans quitter l'édition ; le **nom de la page** ouvre : **Renommer l'onglet** (9 caractères, « Defaut » = nom d'origine), **Page d'origine**, **Page vide**, **Barre du bas d'origine** ; puis **+ Valeur**, **+ Bouton**, **+ Etat** (voyant : ALS, launch, flat shift, TC, pit, map 2, DFCO, ventilos, pompe, coupure, CEL, shift light, liaison dash, état cruise), **+ RPM**, **+ Rapport**, **Fini** ;
   - **toucher un bouton de la barre du bas** ouvre le même écran : action, texte, puis **Valider** (ou Vider).
-  Tout est gardé en flash. Une disposition de l'ancienne version (9 tuiles) est reprise automatiquement.
+  Tout est gardé en flash. Les réglages des versions précédentes sont repris (la page COURSE déjà modifiée est conservée, les autres pages prennent leur disposition d'origine).
 - **Actions des boutons** (barre du bas et boutons-tuiles) :
   - fonctions du dash : LAUNCH, ALS, TC, MAP 2, TC P- (presets 1 à 4), PIT 1 à 3 (maintenir), cruise ;
   - commandes **button box** de l'ECU (protocole v1.1) : trim TC + / − / 0 / presets, trim lambda, maps ETB 1–4, toggles CAN 1–16, blends VE / IGN / AFR / boost, commandes Lua 1–4, clavier CAN, RAZ des trips.
