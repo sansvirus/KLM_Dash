@@ -14,6 +14,10 @@ test_layout_actions: $(LIB)/klm_protocol.c ../main/layout.c ../main/actions.c te
 test_settings: $(LIB)/klm_protocol.c ../main/layout.c ../main/actions.c ../main/channels.c ../main/settings.c test_settings.c
 	$(CC) $(CFLAGS) $(INC) -I../main -Istubs $^ -lm -o $@
 
+test_pclink: $(LIB)/klm_protocol.c ../components/klm_pclink/klm_pclink.c ../main/layout.c ../main/actions.c ../main/channels.c ../main/settings.c ../main/pc_link_server.c test_pclink.c
+	$(CC) $(CFLAGS) $(INC) -I../components/klm_pclink/include -I../main -Istubs $^ -lm -o $@
+
+run: test_klm_protocol test_layout_actions test_settings test_pclink
 test_speeduino: $(LIB)/klm_protocol.c $(LIB)/speeduino_can.c test_speeduino.c
 	$(CC) $(CFLAGS) $(INC) $^ -lm -o $@
 
@@ -22,8 +26,10 @@ run: test_klm_protocol test_layout_actions test_settings test_speeduino
 	./test_klm_protocol
 	./test_layout_actions
 	./test_settings
+	./test_pclink
 
 clean:
+	rm -f test_klm_protocol test_layout_actions test_settings test_pclink
 	rm -f test_klm_protocol test_layout_actions test_settings test_speeduino
 
 .PHONY: all run clean

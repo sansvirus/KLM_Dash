@@ -536,6 +536,7 @@ static void update_status_bar(void) {
 
 static lv_obj_t* diag_label;
 static lv_obj_t* demo_switch;
+static lv_obj_t* s_style_btn; /* DIAG Relief / Plat, relabelled when KLM Studio changes the style */
 
 static void demo_cb(lv_event_t* e) {
 	const bool on = lv_obj_has_state(demo_switch, LV_STATE_CHECKED);
@@ -706,6 +707,36 @@ static void create_diag(lv_obj_t* page) {
 	lv_obj_add_event_cb(fps, fps_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_t* style = pill_button(opts, relief_on() ? "Relief" : "Plat", 120, 52, C_PILL);
 	lv_obj_add_event_cb(style, style_cb, LV_EVENT_CLICKED, NULL);
+	s_style_btn = style;
+}
+
+bool ui_replace_settings(const dash_settings_t* s) {
+	if (s_editing) {
+		return false; /* someone is editing on the screen: do not pull the pages from under them */
+	}
+	dash_settings_t* st = settings();
+	*st = *s;
+	settings_apply_units(st);
+	dash_state_set_demo(st->demo);
+	if (st->demo) {
+		lv_obj_add_state(demo_switch, LV_STATE_CHECKED);
+	} else {
+		lv_obj_remove_state(demo_switch, LV_STATE_CHECKED);
+	}
+	unit_labels_refresh();
+	lv_label_set_text(lv_obj_get_child(s_style_btn, 0), relief_on() ? "Relief" : "Plat");
+	for (int i = 0; i < PAGE_COUNT; i++) {
+		gloss_show(s_tabs[i].gloss, relief_on());
+	}
+	for (int i = 0; i < BAR_SLOTS; i++) {
+		gloss_show(s_bar[i].gloss, relief_on());
+	}
+	for (int p = 0; p < USER_PAGES; p++) {
+		tab_set_name(p);
+	}
+	rebuild_all_grids();
+	update_button_bar();
+	return true;
 }
 
 static const char* on_off(bool b) {

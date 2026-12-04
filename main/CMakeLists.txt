@@ -1,4 +1,4 @@
-set(srcs "main.c" "board_common.c" "can_link.c" "dash_state.c" "ui.c" "channels.c" "settings.c" "actions.c" "layout.c" "boot_logo.c")
+set(srcs "main.c" "board_common.c" "can_link.c" "dash_state.c" "ui.c" "channels.c" "settings.c" "actions.c" "layout.c" "boot_logo.c" "pc_link.c" "pc_link_server.c")
 
 if(CONFIG_KLM_BOARD_WAVESHARE_P4_LCD7B)
     list(APPEND srcs "board_waveshare_p4_7b.c")
@@ -11,5 +11,5 @@ endif()
 idf_component_register(
     SRCS ${srcs}
     INCLUDE_DIRS "."
-    REQUIRES klm_protocol nvs_flash esp_lcd esp_driver_i2c esp_driver_gpio esp_driver_ledc driver esp_timer esp_hw_support
+    REQUIRES klm_protocol klm_pclink nvs_flash esp_lcd esp_driver_i2c esp_driver_gpio esp_driver_ledc driver esp_timer esp_hw_support esp_driver_uart esp_app_format
 )
