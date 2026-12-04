@@ -9,11 +9,12 @@ int64_t g_fake_us;
 
 #define W BOARD_LCD_H_RES
 #define H BOARD_LCD_V_RES
-static uint32_t fb[W * H];
-static uint32_t buf[W * H];
+/* RGB565 like the panels: gradients band exactly as on the real screen */
+static uint16_t fb[W * H];
+static uint16_t buf[W * H];
 
 static void flush(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
-	const uint32_t* p = (const uint32_t*)px;
+	const uint16_t* p = (const uint16_t*)px;
 	for (int y = a->y1; y <= a->y2; y++)
 		for (int x = a->x1; x <= a->x2; x++)
 			fb[y * W + x] = *p++;
@@ -36,7 +37,8 @@ static void save(const char* name) {
 	FILE* f = fopen(name, "wb");
 	fprintf(f, "P6 %d %d 255\n", W, H);
 	for (int i = 0; i < W * H; i++) {
-		unsigned char c[3] = { (fb[i] >> 16) & 0xFF, (fb[i] >> 8) & 0xFF, fb[i] & 0xFF };
+		const uint16_t v = fb[i];
+		unsigned char c[3] = { (unsigned char)(((v >> 11) & 0x1F) * 255 / 31), (unsigned char)(((v >> 5) & 0x3F) * 255 / 63), (unsigned char)((v & 0x1F) * 255 / 31) };
 		fwrite(c, 1, 3, f);
 	}
 	fclose(f);
@@ -71,7 +73,7 @@ int main(void) {
 	lv_init();
 	lv_tick_set_cb(tick);
 	lv_display_t* d = lv_display_create(W, H);
-	lv_display_set_color_format(d, LV_COLOR_FORMAT_XRGB8888);
+	lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
 	lv_display_set_buffers(d, buf, NULL, sizeof(buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
 	lv_display_set_flush_cb(d, flush);
 

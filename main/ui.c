@@ -189,25 +189,102 @@ static bool relief_on(void) {
 	return settings()->flat_style == 0;
 }
 
+/*
+ * The sheen is a generated A8 image (alpha only, drawn white), not an LVGL gradient: on the RGB565
+ * panels a faint white gradient over a dark tile has only 3 to 6 output levels, which showed as
+ * stripes (photo 2026-12-04). Here the falloff is eased, a 4x4 ordered dither spreads each step over
+ * neighbouring pixels, and the top corners are rounded in the image itself (no clip mask, LVGL's fast
+ * A8 path). One image per size, generated once and kept.
+ */
+#define SHEEN_CACHE 32
+#define SHEEN_DITHER 12.0f /* alpha units, about one RGB565 red step over a dark tile */
+
+typedef struct {
+	uint16_t w, h;
+	uint8_t r, opa;
+	lv_image_dsc_t dsc;
+} sheen_t;
+
+static sheen_t s_sheen[SHEEN_CACHE];
+static int s_sheen_count;
+
+static const uint8_t BAYER4[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+
+/* Coverage (0..1) of pixel (x, y) by the rounded top corners of a w-wide box with radius r. */
+static float corner_cover(int x, int y, int w, int r) {
+	if (r <= 0 || y >= r) {
+		return 1.0f;
+	}
+	const float py = (float)y + 0.5f, px = (float)x + 0.5f;
+	float cx;
+	if (px < (float)r) {
+		cx = (float)r;
+	} else if (px > (float)(w - r)) {
+		cx = (float)(w - r);
+	} else {
+		return 1.0f;
+	}
+	const float d = sqrtf((px - cx) * (px - cx) + (py - (float)r) * (py - (float)r));
+	const float c = (float)r - d + 0.5f;
+	return c < 0.0f ? 0.0f : (c > 1.0f ? 1.0f : c);
+}
+
+static const lv_image_dsc_t* sheen_get(int w, int h, int r, int opa) {
+	for (int i = 0; i < s_sheen_count; i++) {
+		const sheen_t* c = &s_sheen[i];
+		if (c->w == w && c->h == h && c->r == r && c->opa == opa) {
+			return &c->dsc;
+		}
+	}
+	if (s_sheen_count >= SHEEN_CACHE || w <= 0 || h <= 1) {
+		return NULL;
+	}
+	uint8_t* px = malloc((size_t)w * (size_t)h);
+	if (!px) {
+		return NULL;
+	}
+	const float rim = opa * 2.0f > 255.0f ? 255.0f : opa * 2.0f;
+	for (int y = 0; y < h; y++) {
+		const float t = 1.0f - (float)y / (float)(h - 1);
+		const float a = (float)opa * t * t; /* eased: bright at the rim, long soft tail */
+		const float amp = SHEEN_DITHER * (a < SHEEN_DITHER ? a / SHEEN_DITHER : 1.0f);
+		for (int x = 0; x < w; x++) {
+			float v = y == 0 ? rim : a + ((BAYER4[y & 3][x & 3] + 0.5f) / 16.0f - 0.5f) * amp;
+			v *= corner_cover(x, y, w, r);
+			px[y * w + x] = (uint8_t)(v < 0.0f ? 0.0f : (v > 255.0f ? 255.0f : v + 0.5f));
+		}
+	}
+	sheen_t* c = &s_sheen[s_sheen_count++];
+	c->w = (uint16_t)w;
+	c->h = (uint16_t)h;
+	c->r = (uint8_t)r;
+	c->opa = (uint8_t)opa;
+	memset(&c->dsc, 0, sizeof(c->dsc));
+	c->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+	c->dsc.header.cf = LV_COLOR_FORMAT_A8;
+	c->dsc.header.w = (uint32_t)w;
+	c->dsc.header.h = (uint32_t)h;
+	c->dsc.header.stride = (uint32_t)w;
+	c->dsc.data_size = (uint32_t)(w * h);
+	c->dsc.data = px;
+	return &c->dsc;
+}
+
 /* `w` x `h`: the parent's outer size. Returns the sheen, already shown or hidden per the setting. */
 static lv_obj_t* gloss_add(lv_obj_t* parent, int w, int h, int radius, lv_opa_t opa) {
 	const int32_t bw = lv_obj_get_style_border_width(parent, 0);
-	lv_obj_t* g = lv_obj_create(parent);
-	lv_obj_remove_style_all(g);
-	lv_obj_set_size(g, w - 2 * bw, (h - 2 * bw) * 11 / 20);
+	const int gw = w - 2 * (int)bw, gh = (h - 2 * (int)bw) * 11 / 20;
+	const int gr = radius > bw ? radius - (int)bw : 0;
+	const lv_image_dsc_t* img = sheen_get(gw, gh, gr > gh ? gh : gr, opa);
+	if (!img) {
+		return NULL; /* out of memory or cache: plain tile, nothing breaks */
+	}
+	lv_obj_t* g = lv_image_create(parent);
+	lv_image_set_src(g, img);
 	/* child (0, 0) sits inside border + padding: step back over the padding to the border */
 	lv_obj_set_pos(g, -lv_obj_get_style_pad_left(parent, 0), -lv_obj_get_style_pad_top(parent, 0));
-	lv_obj_set_style_radius(g, radius > bw ? radius - bw : 0, 0);
-	lv_obj_set_style_bg_opa(g, LV_OPA_COVER, 0);
-	lv_obj_set_style_bg_color(g, HEX(0xFFFFFF), 0);
-	lv_obj_set_style_bg_grad_color(g, HEX(0xFFFFFF), 0);
-	lv_obj_set_style_bg_grad_dir(g, LV_GRAD_DIR_VER, 0);
-	lv_obj_set_style_bg_main_opa(g, opa, 0);
-	lv_obj_set_style_bg_grad_opa(g, LV_OPA_TRANSP, 0);
-	lv_obj_set_style_border_side(g, LV_BORDER_SIDE_TOP, 0);
-	lv_obj_set_style_border_width(g, 1, 0);
-	lv_obj_set_style_border_color(g, HEX(0xFFFFFF), 0);
-	lv_obj_set_style_border_opa(g, (lv_opa_t)(opa * 2 > 255 ? 255 : opa * 2), 0);
+	lv_obj_set_style_image_recolor(g, HEX(0xFFFFFF), 0); /* an A8 image is drawn in its recolor */
+	lv_obj_set_style_image_recolor_opa(g, LV_OPA_COVER, 0);
 	lv_obj_remove_flag(g, LV_OBJ_FLAG_CLICKABLE);
 	lv_obj_remove_flag(g, LV_OBJ_FLAG_SCROLLABLE);
 	lv_obj_move_to_index(g, 0); /* behind the labels */

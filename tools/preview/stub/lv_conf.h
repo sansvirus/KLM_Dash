@@ -1,5 +1,5 @@
 #pragma once
-#define LV_COLOR_DEPTH 32
+#define LV_COLOR_DEPTH 16
 #define LV_FONT_MONTSERRAT_14 1
 #define LV_FONT_MONTSERRAT_16 1
 #define LV_FONT_MONTSERRAT_20 1
