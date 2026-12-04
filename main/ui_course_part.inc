@@ -425,6 +425,8 @@ static const lv_font_t* value_font(int gw, int gh) {
 	return &lv_font_montserrat_28;
 }
 
+static void update_course(bool slow);
+
 static void rebuild_course(void) {
 	for (int i = 0; i < s_view_count; i++) {
 		lv_obj_delete(s_views[i].root);
@@ -477,8 +479,6 @@ static void rebuild_course(void) {
 	/* fresh tiles show "--" until the next refresh: fill them now */
 	update_course(true);
 }
-
-static void update_course(bool slow);
 
 static void rebuild_async(void* p) {
 	(void)p;
