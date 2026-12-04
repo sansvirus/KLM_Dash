@@ -310,6 +310,9 @@ static void validate(dash_settings_t* s) {
 			if (it->type == ITEM_STATUS && !indicator_get(it->id)) {
 				it->id = 1;
 			}
+			if (it->type != ITEM_VALUE || !indicator_get(it->led)) {
+				it->led = 0;
+			}
 		}
 	}
 	if (s->flat_style > 1) {

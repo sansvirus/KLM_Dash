@@ -25,7 +25,7 @@ typedef struct {
 	uint8_t type;   /* item_type_t */
 	uint8_t x, y;   /* top-left cell */
 	uint8_t w, h;   /* size in cells */
-	uint8_t reserved;
+	uint8_t led;    /* VALUE: indicator id shown as a dot in the corner (actions.h), 0 = none. Was a spare byte: older layouts read 0 */
 	uint16_t id;    /* channel id (VALUE), action id (BUTTON) or indicator id (STATUS) */
 	float alarm_lo; /* VALUE: NAN = off */
 	float alarm_hi;

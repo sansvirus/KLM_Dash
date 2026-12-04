@@ -124,6 +124,24 @@ int main(void) {
 	save("status_panel.ppm");
 	modal_close();
 	exit_edit_cb(NULL);
+	/* value tile with a corner dot: COURSE "Eau" (item 4) gets "Ventilo 1" */
+	lv_tabview_set_active(s_tabview, 0, LV_ANIM_OFF);
+	enter_edit();
+	run(500);
+	open_item_panel(4);
+	run(200);
+	panel_led_mode_cb(NULL);
+	run(200);
+	save("led_panel.ppm");
+	s_panel_item.led = IND_FAN1;
+	panel_ok_cb(NULL);
+	s_panel_item.led = 0;
+	open_item_panel(2);
+	s_panel_item.led = IND_PUMP;
+	panel_ok_cb(NULL);
+	exit_edit_cb(NULL);
+	run(1500);
+	save("led_tiles.ppm");
 	lv_tabview_set_active(s_tabview, 1, LV_ANIM_OFF);
 	update_status_bar();
 	run(1200);
