@@ -1,4 +1,4 @@
-set(srcs "main.c" "board_common.c" "can_link.c" "dash_state.c" "ui.c" "channels.c" "settings.c" "tune_link.c" "ui_tables.c" "actions.c" "layout.c")
+set(srcs "main.c" "board_common.c" "can_link.c" "dash_state.c" "ui.c" "channels.c" "settings.c" "actions.c" "layout.c")
 
 if(CONFIG_KLM_BOARD_GUITION_JC8048W550)
     list(APPEND srcs "board_guition_5in.c")

@@ -6,7 +6,6 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "tune_link.h"
 
 static SemaphoreHandle_t s_lock;
 static klm_ecu_state_t s_ecu;
@@ -16,7 +15,7 @@ static uint16_t s_held;
 static uint32_t s_pulse_until[16];
 static uint8_t s_tc_preset;
 
-/* v1.2 button-box commands waiting for a command frame (one per 50 ms frame). */
+/* v1.1 button-box commands waiting for a command frame (one per 50 ms frame). */
 #define BBOX_QUEUE 8
 static uint16_t s_bbox_q[BBOX_QUEUE];
 static uint8_t s_bbox_head, s_bbox_count;
@@ -101,7 +100,6 @@ static void demo_fill(klm_ecu_state_t* e, uint32_t now_ms) {
 		e->seen[i] = true;
 		e->last_rx_ms[i] = now_ms;
 	}
-	tune_link_demo_status(e);
 }
 
 uint32_t dash_now_ms(void) {
@@ -274,10 +272,3 @@ bool dash_state_get_demo(void) {
 	return on;
 }
 
-uint8_t dash_state_ts_write_counter(bool* valid) {
-	LOCK();
-	const uint8_t c = s_ecu.ts_write_counter;
-	*valid = s_ecu.seen[KLM_TUNE_STATUS];
-	UNLOCK();
-	return c;
-}

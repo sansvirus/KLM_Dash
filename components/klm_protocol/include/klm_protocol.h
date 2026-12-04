@@ -20,7 +20,7 @@ extern "C" {
 
 #define KLM_DEFAULT_BASE_ID 0x640u
 #define KLM_PROTOCOL_MAJOR 1
-#define KLM_PROTOCOL_MINOR 2
+#define KLM_PROTOCOL_MINOR 1
 
 /* Frame offsets from the base ID (klm_dash.md section 2 and 3). */
 enum {
@@ -37,12 +37,9 @@ enum {
 	KLM_TEMP_C = 0x0A,
 	KLM_DTC = 0x0B,
 	KLM_IDENT = 0x0C,
-	KLM_TUNE_STATUS = 0x0D, /* v1.1, section 7 */
-	KLM_TUNE_REPLY = 0x0E,   /* v1.1, on demand, decoded by klm_tune.c */
-	KLM_BUTTON_BOX = 0x0F,   /* v1.2, section 8 */
-	KLM_ECU_FRAME_COUNT = 0x10,
+	KLM_BUTTON_BOX = 0x0D,   /* v1.1, section 7 */
+	KLM_ECU_FRAME_COUNT = 0x0E,
 	KLM_COMMAND = 0x10,
-	KLM_TUNE_REQUEST = 0x11, /* v1.1, dash -> ECU */
 };
 
 /* Temperatures, indexes into klm_ecu_state_t.temp (frames TEMP_A, TEMP_B, TEMP_C). */
@@ -109,10 +106,10 @@ typedef struct {
 	uint8_t fuel_cut_code;
 	uint8_t spark_cut_code;
 	int8_t gear; /* -1 R, 0 N, 1..10 */
-	uint8_t bbox_echo;     /* v1.2: counter of the last button-box command the ECU acted on */
-	bool bbox_refused;     /* v1.2: that command was refused */
+	uint8_t bbox_echo;     /* v1.1: counter of the last button-box command the ECU acted on */
+	bool bbox_refused;     /* v1.1: that command was refused */
 
-	/* B+0x0F, 10 Hz, v1.2 button-box state */
+	/* B+0x0D, 10 Hz, v1.1 button-box state */
 	float afr_trim;        /* lambda added to the target, NAN until seen */
 	uint8_t etb_map;
 	uint8_t blend_bits;    /* bit 0 VE1, 1 VE2, 2 IGN1, 3 IGN2, 4 AFR1, 5 boost CL, 6 boost OL */
@@ -151,18 +148,6 @@ typedef struct {
 	uint32_t fw_version;
 	uint16_t uptime_s;
 
-	/* B+0x0D, 10 Hz, v1.1 table service state */
-	float ve_load;      /* current VE Y-axis value, NAN if absent */
-	float ign_load;     /* current ignition Y-axis value */
-	bool ltft_learn;
-	bool ltft_correct;
-	bool burn_pending;
-	bool tune_write_allowed;
-	bool ltft_present;
-	bool stopped_10s;
-	uint8_t tune_access;      /* 0 full, 1 read only, 2 off */
-	uint8_t ts_write_counter; /* changes when TunerStudio writes the tune */
-
 	/* Bookkeeping */
 	uint32_t last_rx_ms[KLM_ECU_FRAME_COUNT];
 	bool seen[KLM_ECU_FRAME_COUNT];
@@ -197,7 +182,7 @@ typedef struct {
 	uint16_t buttons;   /* bit n -> KLM_DASH_IN_n on the ECU */
 	uint8_t tc_preset;  /* 0 = no request, 1..4 = TRAC_TRIM_1..4, applied by the ECU on change */
 	uint8_t counter;    /* 0..14, advanced by klm_encode_command */
-	uint16_t bbox_cmd;  /* v1.2: button-box command id (ts_buttonbox_e), sent as id + 1 */
+	uint16_t bbox_cmd;  /* v1.1: button-box command id (ts_buttonbox_e), sent as id + 1 */
 	bool bbox_valid;    /* false: no command (wire 0) */
 	uint8_t bbox_counter; /* 0..15: the ECU runs bbox_cmd once per change */
 } klm_command_t;

@@ -44,7 +44,6 @@ void klm_state_init(klm_ecu_state_t* s) {
 	for (int i = 0; i < KLM_TEMP_COUNT; i++) {
 		s->temp_c[i] = NAN;
 	}
-	s->ve_load = s->ign_load = NAN;
 	s->afr_trim = NAN;
 	s->last_fast_counter = 0xFF;
 }
@@ -211,23 +210,6 @@ bool klm_decode(klm_ecu_state_t* s, uint32_t base_id, uint32_t id, const uint8_t
 		}
 		break;
 	}
-
-	case KLM_TUNE_STATUS:
-		if (klm_crc8(id, d) != d[7]) {
-			s->rx_crc_errors++;
-			return false;
-		}
-		s->ve_load = u16_scaled(d, 0, 0.1f);
-		s->ign_load = u16_scaled(d, 2, 0.1f);
-		s->ltft_learn = bit(d[4], 0);
-		s->ltft_correct = bit(d[4], 1);
-		s->burn_pending = bit(d[4], 2);
-		s->tune_write_allowed = bit(d[4], 3);
-		s->ltft_present = bit(d[4], 4);
-		s->stopped_10s = bit(d[4], 5);
-		s->tune_access = d[5];
-		s->ts_write_counter = d[6];
-		break;
 
 	case KLM_IDENT:
 		s->proto_major = d[0];

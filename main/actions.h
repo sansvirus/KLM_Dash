@@ -3,7 +3,7 @@
  *
  * Ids are stored in NVS, so they never change meaning:
  *   1..63         built-in functions on the command frame bits (launch, ALS, pit, cruise...)
- *   0x100 + n     ECU button-box command n (ts_buttonbox_e in the firmware, protocol v1.2)
+ *   0x100 + n     ECU button-box command n (ts_buttonbox_e in the firmware, protocol v1.1)
  *   0             empty slot
  * Pure C, no LVGL: tested on the host (test/test_actions.c).
  */

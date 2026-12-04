@@ -40,7 +40,7 @@ bool dash_state_get_latched(uint8_t bit);
 void dash_state_set_held(uint8_t bit, bool on);      /* hold-to-activate: pit limiter */
 void dash_state_pulse(uint8_t bit, uint32_t now_ms); /* momentary: cruise buttons */
 void dash_state_set_tc_preset(uint8_t preset);
-/* v1.2: queue one ECU button-box command (ts_buttonbox_e); sent one per command frame. */
+/* v1.1: queue one ECU button-box command (ts_buttonbox_e); sent one per command frame. */
 void dash_state_bbox(uint16_t cmd);
 
 /* Demo mode: the snapshot carries synthetic, animated ECU data instead of CAN data. */
@@ -48,6 +48,3 @@ void dash_state_set_demo(bool on);
 bool dash_state_get_demo(void);
 
 uint32_t dash_now_ms(void);
-
-/* TunerStudio write counter from the B+0x0D frame; valid once that frame has been seen. */
-uint8_t dash_state_ts_write_counter(bool* valid);

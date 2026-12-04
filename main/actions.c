@@ -42,7 +42,7 @@ static const action_t s_actions[] = {
 	{ 17, "CRUISE -", "Cruise", ACT_PULSE, KLM_BTN_CRUISE_DEC, C_NAVY },
 	{ 18, "CRUISE OFF", "Cruise", ACT_PULSE, KLM_BTN_CRUISE_OFF, C_NAVY },
 
-	/* ECU button box (protocol v1.2) */
+	/* ECU button box (protocol v1.1) */
 	{ BB(BB_TC_UP), "TC +", "Trim TC", ACT_BBOX, BB_TC_UP, C_TEAL },
 	{ BB(BB_TC_DOWN), "TC -", "Trim TC", ACT_BBOX, BB_TC_DOWN, C_TEAL },
 	{ BB(BB_TC_RESET), "TC 0", "Trim TC", ACT_BBOX, BB_TC_RESET, C_TEAL },

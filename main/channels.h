@@ -73,7 +73,7 @@ enum {
 	CH_EGT7,
 	CH_EGT8,
 	CH_EGT_MAX,
-	CH_AFR_TRIM, /* v1.2 button-box state */
+	CH_AFR_TRIM, /* v1.1 button-box state */
 	CH_ETB_MAP,
 	CH_COUNT,
 };
