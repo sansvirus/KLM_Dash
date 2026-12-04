@@ -312,6 +312,9 @@ static void validate(dash_settings_t* s) {
 			}
 		}
 	}
+	if (s->flat_style > 1) {
+		s->flat_style = 0;
+	}
 	for (int i = 0; i < BAR_SLOTS; i++) {
 		if (!action_get(s->bar[i])) {
 			s->bar[i] = ACTION_NONE;

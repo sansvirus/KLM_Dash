@@ -174,6 +174,54 @@ static void pill_set(pill_t* p, bool on, lv_color_t bg, lv_color_t fg) {
 	set_fg(p->text, &p->fg_cache, on ? fg : C_SUBTLE);
 }
 
+/* ------------------------------------------------------------------ relief (gloss) */
+
+/*
+ * Relief: a white sheen fading from the top edge to nothing at mid-height, plus a 1 px
+ * highlight on the top rim. One extra object per tile, drawn behind the text; no shadows
+ * (invisible on the black background, and the most expensive thing LVGL can draw).
+ */
+#define GLOSS_TILE 26   /* sheen opacity at the top edge (0-255) */
+#define GLOSS_BUTTON 34
+
+static bool relief_on(void) {
+	return settings()->flat_style == 0;
+}
+
+/* `w` x `h`: the parent's outer size. Returns the sheen, already shown or hidden per the setting. */
+static lv_obj_t* gloss_add(lv_obj_t* parent, int w, int h, int radius, lv_opa_t opa) {
+	const int32_t bw = lv_obj_get_style_border_width(parent, 0);
+	lv_obj_t* g = lv_obj_create(parent);
+	lv_obj_remove_style_all(g);
+	lv_obj_set_size(g, w - 2 * bw, (h - 2 * bw) * 11 / 20);
+	/* child (0, 0) sits inside border + padding: step back over the padding to the border */
+	lv_obj_set_pos(g, -lv_obj_get_style_pad_left(parent, 0), -lv_obj_get_style_pad_top(parent, 0));
+	lv_obj_set_style_radius(g, radius > bw ? radius - bw : 0, 0);
+	lv_obj_set_style_bg_opa(g, LV_OPA_COVER, 0);
+	lv_obj_set_style_bg_color(g, HEX(0xFFFFFF), 0);
+	lv_obj_set_style_bg_grad_color(g, HEX(0xFFFFFF), 0);
+	lv_obj_set_style_bg_grad_dir(g, LV_GRAD_DIR_VER, 0);
+	lv_obj_set_style_bg_main_opa(g, opa, 0);
+	lv_obj_set_style_bg_grad_opa(g, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_border_side(g, LV_BORDER_SIDE_TOP, 0);
+	lv_obj_set_style_border_width(g, 1, 0);
+	lv_obj_set_style_border_color(g, HEX(0xFFFFFF), 0);
+	lv_obj_set_style_border_opa(g, (lv_opa_t)(opa * 2 > 255 ? 255 : opa * 2), 0);
+	lv_obj_remove_flag(g, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_remove_flag(g, LV_OBJ_FLAG_SCROLLABLE);
+	lv_obj_move_to_index(g, 0); /* behind the labels */
+	if (!relief_on()) {
+		lv_obj_add_flag(g, LV_OBJ_FLAG_HIDDEN);
+	}
+	return g;
+}
+
+static void gloss_show(lv_obj_t* g, bool on) {
+	if (!g) return;
+	if (on) lv_obj_remove_flag(g, LV_OBJ_FLAG_HIDDEN);
+	else lv_obj_add_flag(g, LV_OBJ_FLAG_HIDDEN);
+}
+
 /* ------------------------------------------------------------------ tiles */
 
 typedef struct {
@@ -210,6 +258,7 @@ static tile_t tile_create(lv_obj_t* parent, int w, int h, const lv_font_t* value
 	lv_bar_set_range(t.bar, 0, 100);
 	lv_obj_set_style_radius(t.bar, LV_RADIUS_CIRCLE, LV_PART_MAIN);
 	lv_obj_set_style_radius(t.bar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
+	gloss_add(t.box, w, h, TILE_RADIUS, GLOSS_TILE);
 	return t;
 }
 
@@ -302,6 +351,7 @@ static const char* page_name(int i) {
 typedef struct {
 	lv_obj_t* obj;
 	lv_obj_t* text;
+	lv_obj_t* gloss;
 	uint32_t bg_cache, fg_cache;
 } tab_t;
 static tab_t s_tabs[PAGE_COUNT];
@@ -358,6 +408,7 @@ static void create_status_bar(lv_obj_t* scr) {
 		lv_label_set_long_mode(t->text, LV_LABEL_LONG_DOT);
 		lv_obj_center(t->text);
 		tab_set_name(i);
+		t->gloss = gloss_add(t->obj, TAB_W, TAB_H, TAB_H / 2, GLOSS_BUTTON);
 	}
 
 	lv_obj_t* spacer = lv_obj_create(bar);
@@ -438,7 +489,7 @@ static void fps_set_visible(bool on) {
 static void fps_cb(lv_event_t* e) {
 	s_fps_shown = !s_fps_shown;
 	fps_set_visible(s_fps_shown);
-	lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), s_fps_shown ? "Cacher FPS" : "Afficher FPS");
+	lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), s_fps_shown ? "FPS off" : "FPS on");
 }
 
 static lv_obj_t* s_unit_btn[3];
@@ -482,6 +533,21 @@ static void unit_cb(lv_event_t* e) {
 	settings_save(st);
 	unit_labels_refresh();
 	/* titles, units and formats changed: rebuild every page */
+	rebuild_all_grids();
+}
+
+/* Relief <-> flat: rebuilds the pages, toggles the persistent objects (tabs, bottom bar). */
+static void style_cb(lv_event_t* e) {
+	dash_settings_t* st = settings();
+	st->flat_style = st->flat_style ? 0 : 1;
+	settings_save(st);
+	lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), relief_on() ? "Relief" : "Plat");
+	for (int i = 0; i < PAGE_COUNT; i++) {
+		gloss_show(s_tabs[i].gloss, relief_on());
+	}
+	for (int i = 0; i < BAR_SLOTS; i++) {
+		gloss_show(s_bar[i].gloss, relief_on());
+	}
 	rebuild_all_grids();
 }
 
@@ -532,8 +598,12 @@ static void create_diag(lv_obj_t* page) {
 	label(side, &lv_font_montserrat_14, C_DIM, "Ou appui long sur une page\n(tuile ou fond vide)");
 	lv_obj_t* edit = pill_button(side, "Modifier les pages", 230, 52, HEX(0x042C53));
 	lv_obj_add_event_cb(edit, edit_pages_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_t* fps = pill_button(side, "Afficher FPS", 230, 52, C_PILL);
+	lv_obj_t* opts = row(side, 240, 52, 6);
+	lv_obj_set_flex_flow(opts, LV_FLEX_FLOW_ROW);
+	lv_obj_t* fps = pill_button(opts, "FPS on", 112, 52, C_PILL);
 	lv_obj_add_event_cb(fps, fps_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_t* style = pill_button(opts, relief_on() ? "Relief" : "Plat", 120, 52, C_PILL);
+	lv_obj_add_event_cb(style, style_cb, LV_EVENT_CLICKED, NULL);
 }
 
 static const char* on_off(bool b) {

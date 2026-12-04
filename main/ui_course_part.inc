@@ -50,6 +50,7 @@ typedef struct {
 	lv_obj_t* value;
 	uint16_t action;
 	char label[LAYOUT_LABEL_LEN]; /* custom text, "" = action name */
+	lv_obj_t* gloss;
 	uint32_t bg_cache, ring_cache, fg_cache;
 	char name_shown[16];
 } action_btn_t;
@@ -113,6 +114,7 @@ static void action_btn_create(action_btn_t* b, lv_obj_t* parent, int w, int h, b
 	b->value = label(b->obj, &lv_font_montserrat_14, C_DIM, "");
 	lv_obj_align(b->name, LV_ALIGN_CENTER, 0, 0);
 	lv_obj_align(b->value, LV_ALIGN_BOTTOM_MID, 0, -4);
+	b->gloss = gloss_add(b->obj, w, h, h < 60 ? h / 2 : TILE_RADIUS, GLOSS_BUTTON);
 	make_children_passive(b->obj);
 	static const lv_event_code_t codes[] = { LV_EVENT_PRESSED, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST, LV_EVENT_CLICKED };
 	for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); i++) {
@@ -448,6 +450,7 @@ static void build_rpm(lv_obj_t* parent, item_view_t* v, int w, int h, int gw, in
 	lv_obj_set_style_bg_color(v->rpm_bar, HEX(0x2C3038), LV_PART_MAIN); /* visible track */
 	lv_obj_set_style_radius(v->rpm_bar, LV_RADIUS_CIRCLE, LV_PART_MAIN);
 	lv_obj_set_style_radius(v->rpm_bar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
+	gloss_add(v->root, w, h, TILE_RADIUS, GLOSS_TILE);
 }
 
 static void build_gear(lv_obj_t* parent, item_view_t* v, int w, int h) {
@@ -465,6 +468,7 @@ static void build_gear(lv_obj_t* parent, item_view_t* v, int w, int h) {
 		lv_obj_align(v->speed, LV_ALIGN_TOP_RIGHT, -8, 12);
 		lv_obj_align(kmh, LV_ALIGN_BOTTOM_RIGHT, -8, -12);
 	}
+	gloss_add(v->root, w, h, TILE_RADIUS, GLOSS_TILE);
 }
 
 static const lv_font_t* value_font(int gw, int gh) {
@@ -483,6 +487,7 @@ static void build_status(lv_obj_t* parent, item_view_t* v, const layout_item_t* 
 	lv_obj_set_style_text_align(v->status, LV_TEXT_ALIGN_CENTER, 0);
 	lv_label_set_long_mode(v->status, LV_LABEL_LONG_WRAP);
 	lv_obj_center(v->status);
+	gloss_add(v->root, w, h, h < 90 ? 18 : TILE_RADIUS, GLOSS_BUTTON);
 	v->status_id = it->id;
 	v->status_custom = it->label[0] != 0;
 	if (v->status_custom) {

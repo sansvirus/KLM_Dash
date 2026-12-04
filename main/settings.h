@@ -28,7 +28,8 @@ typedef struct {
 	uint8_t pressure_unit;    /* pressure_unit_t (channels.h) */
 	uint8_t mixture_unit;     /* mixture_unit_t */
 	float stoich;             /* AFR at lambda 1 when mixture_unit = AFR */
-	uint8_t spare[32];        /* zero; room for later options without a new blob version */
+	uint8_t flat_style;       /* 0 = relief (gloss, default), 1 = flat; was spare: old blobs read 0 */
+	uint8_t spare[31];        /* zero; room for later options without a new blob version */
 } dash_settings_t;
 
 /* Pushes the unit choices to channels.c (call after load or after changing them). */

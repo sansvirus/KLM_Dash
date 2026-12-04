@@ -1,5 +1,6 @@
 /* Host preview: real ui.c rendered by LVGL 9.2.2 into a RAM framebuffer, saved as PPM. */
 #include <stdio.h>
+#include <time.h>
 #include "ui.c"
 
 unsigned char g_nvs_blob[65536];
@@ -39,6 +40,30 @@ static void save(const char* name) {
 	fclose(f);
 }
 
+/* CPU time of `n` full redraws of the screen, in ms per frame. */
+static double bench_full(int n) {
+	clock_t t0 = clock();
+	for (int i = 0; i < n; i++) {
+		lv_obj_invalidate(lv_screen_active());
+		lv_refr_now(NULL);
+	}
+	return 1000.0 * (double)(clock() - t0) / CLOCKS_PER_SEC / n;
+}
+
+/* CPU time of `ms` of live demo (40 Hz refresh: rev bar + changing values), in ms per second. */
+static double bench_live(int ms) {
+	clock_t t0 = clock();
+	run(ms);
+	return 1000.0 * (double)(clock() - t0) / CLOCKS_PER_SEC / (ms / 1000.0);
+}
+
+static void style_toggle(void) {
+	settings()->flat_style = settings()->flat_style ? 0 : 1;
+	for (int i = 0; i < PAGE_COUNT; i++) gloss_show(s_tabs[i].gloss, relief_on());
+	for (int i = 0; i < BAR_SLOTS; i++) gloss_show(s_bar[i].gloss, relief_on());
+	rebuild_all_grids();
+}
+
 int main(void) {
 	g_fake_us = 12345678;
 	lv_init();
@@ -63,6 +88,10 @@ int main(void) {
 		snprintf(name, sizeof(name), "page%d.ppm", p + 1);
 		save(name);
 	}
+	lv_tabview_set_active(s_tabview, PAGE_DIAG, LV_ANIM_OFF);
+	update_status_bar();
+	run(600);
+	save("diag.ppm");
 	/* edit mode on MODES, then the page panel, then a renamed tab */
 	lv_tabview_set_active(s_tabview, 1, LV_ANIM_OFF);
 	enter_edit();
@@ -91,5 +120,19 @@ int main(void) {
 	update_status_bar();
 	run(1200);
 	save("renamed.ppm");
+
+	/* relief vs flat on COURSE (same frames, same CPU): a ratio, not ESP32 milliseconds */
+	lv_tabview_set_active(s_tabview, 0, LV_ANIM_OFF);
+	run(500);
+	for (int round = 0; round < 2; round++) {
+		const char* name = relief_on() ? "relief" : "plat";
+		bench_full(20);
+		const double full = bench_full(200);
+		const double live = bench_live(20000);
+		printf("BENCH %-6s plein ecran %.3f ms/image   demo en direct %.1f ms CPU par seconde\n", name, full, live);
+		save(relief_on() ? "course_relief.ppm" : "course_plat.ppm");
+		style_toggle();
+		run(500);
+	}
 	return 0;
 }
