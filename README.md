@@ -57,6 +57,7 @@ Waveshare : le CAN et l'USB natif de l'ESP32-S3 partagent GPIO19/20. Au démarra
   - commandes **button box** de l'ECU (protocole v1.1) : trim TC + / − / 0 / presets, trim lambda, maps ETB 1–4, toggles CAN 1–16, blends VE / IGN / AFR / boost, commandes Lua 1–4, clavier CAN, RAZ des trips.
   Le bouton s'allume selon l'état renvoyé par l'ECU (toggles, blends, map ETB) et affiche la valeur concernée (trim lambda, map ETB, trim TC). Arrêt moteur, reboot et RAZ des compteurs totaux ne sont jamais proposés, et l'ECU les refuse de toute façon.
 - **Alarme** : la tuile clignote en rouge.
+- **Unités** (page DIAG, en bas à gauche) : **Pression** kPa / bar / psi (MAP, huile, essence, consigne boost ; la MAP reste une pression absolue), **Mélange** lambda / AFR, **Stoech** 14,7 (essence), 14,1 (E10), 9,8 (E85), 6,4 (méthanol) pour le calcul AFR. Les seuils d'alarme sont gardés en kPa et en lambda : changer d'unité ne les décale pas.
 - **Mode démo** (page DIAG) : anime toutes les valeurs sans ECU, pour tester le design. La pastille ECU affiche DEMO tant qu'il est actif.
 
 
