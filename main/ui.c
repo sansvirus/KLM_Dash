@@ -244,7 +244,9 @@ static bool tile_alarm(const tile_t* t, float v) {
 
 static void tile_update(tile_t* t, bool hide_if_absent) {
 	const channel_t* c = channel_get(t->channel);
-	const float v = c->get(&s_snap.ecu);
+	/* alarms compare in stored units (kPa, lambda); text and bar use the display units */
+	const float vb = channel_base(t->channel)->get(&s_snap.ecu);
+	const float v = channel_to_display(t->channel, vb);
 
 	if (hide_if_absent) {
 		const int8_t hide = isnan(v) ? 1 : 0;
@@ -268,7 +270,7 @@ static void tile_update(tile_t* t, bool hide_if_absent) {
 	const float frac = isnan(v) ? 0 : (v - c->min) / (c->max - c->min);
 	lv_bar_set_value(t->bar, (int32_t)(fminf(fmaxf(frac, 0), 1) * 100), LV_ANIM_OFF);
 
-	const bool alarm = tile_alarm(t, v);
+	const bool alarm = tile_alarm(t, vb);
 	/* An alarm tile flashes: solid red, then outlined, at 2.5 Hz. */
 	const bool flash = alarm && FLASH_SLOW;
 	set_bg(t->box, &t->bg_cache, alarm && !flash ? C_ALARM_BG : C_TILE, 0);
@@ -549,6 +551,54 @@ static void fps_cb(lv_event_t* e) {
 	lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), s_fps_shown ? "Cacher FPS" : "Afficher FPS");
 }
 
+static lv_obj_t* s_unit_btn[3];
+static const float STOICH_PRESETS[4] = { 14.7f, 14.1f, 9.8f, 6.4f }; /* essence, E10, E85, methanol */
+
+static void unit_labels_refresh(void) {
+	char buf[32];
+	const dash_settings_t* st = settings();
+	snprintf(buf, sizeof(buf), "Pression %s", channels_pressure_unit_name(st->pressure_unit));
+	lv_label_set_text(lv_obj_get_child(s_unit_btn[0], 0), buf);
+	lv_label_set_text(lv_obj_get_child(s_unit_btn[1], 0), st->mixture_unit == MIXTURE_AFR ? "Melange AFR" : "Melange lambda");
+	snprintf(buf, sizeof(buf), "Stoech %.1f", (double)st->stoich);
+	lv_label_set_text(lv_obj_get_child(s_unit_btn[2], 0), buf);
+	if (st->mixture_unit == MIXTURE_AFR) {
+		lv_obj_remove_state(s_unit_btn[2], LV_STATE_DISABLED);
+		lv_obj_set_style_bg_opa(s_unit_btn[2], LV_OPA_COVER, 0);
+	} else {
+		lv_obj_add_state(s_unit_btn[2], LV_STATE_DISABLED);
+		lv_obj_set_style_bg_opa(s_unit_btn[2], LV_OPA_40, 0);
+	}
+}
+
+/* 0 pressure kPa -> bar -> psi, 1 lambda <-> AFR, 2 stoich preset */
+static void unit_cb(lv_event_t* e) {
+	dash_settings_t* st = settings();
+	switch ((int)(uintptr_t)lv_event_get_user_data(e)) {
+	case 0:
+		st->pressure_unit = (st->pressure_unit + 1) % PRESSURE_UNIT_COUNT;
+		break;
+	case 1:
+		st->mixture_unit = st->mixture_unit == MIXTURE_AFR ? MIXTURE_LAMBDA : MIXTURE_AFR;
+		break;
+	default: {
+		int i = 0;
+		while (i < 4 && fabsf(STOICH_PRESETS[i] - st->stoich) > 0.05f) i++;
+		st->stoich = STOICH_PRESETS[(i + 1) % 4];
+		break;
+	}
+	}
+	settings_apply_units(st);
+	settings_save(st);
+	unit_labels_refresh();
+	/* titles, units and formats changed: rebind the tiles that show converted channels */
+	for (int i = 0; i < 5; i++) {
+		const channel_t* c = channel_get(M_TILE_CH[i]);
+		tile_bind(&m_tiles[i], M_TILE_CH[i], c->alarm_lo, c->alarm_hi);
+	}
+	rebuild_course();
+}
+
 static void edit_course_cb(lv_event_t* e) {
 	(void)e;
 	enter_edit();
@@ -560,6 +610,21 @@ static void create_diag(lv_obj_t* page) {
 	lv_obj_align(card, LV_ALIGN_TOP_LEFT, PAD, 4);
 	lv_obj_set_style_pad_all(card, 14, 0);
 	diag_label = label(card, &lv_font_montserrat_16, C_TEXT, "");
+
+	/* display units */
+	lv_obj_t* units = row(card, 470, 52, 8);
+	lv_obj_align(units, LV_ALIGN_BOTTOM_LEFT, 0, 0);
+	lv_obj_set_flex_flow(units, LV_FLEX_FLOW_ROW);
+	s_unit_btn[0] = pill_button(units, "", 150, 50, HEX(0x042C53));
+	s_unit_btn[1] = pill_button(units, "", 150, 50, HEX(0x042C53));
+	s_unit_btn[2] = pill_button(units, "", 150, 50, HEX(0x042C53));
+	for (int i = 0; i < 3; i++) {
+		lv_obj_set_style_text_font(lv_obj_get_child(s_unit_btn[i], 0), &lv_font_montserrat_16, 0);
+		lv_obj_add_event_cb(s_unit_btn[i], unit_cb, LV_EVENT_CLICKED, (void*)(uintptr_t)i);
+	}
+	lv_obj_t* ut = label(card, &lv_font_montserrat_14, C_DIM, "Unites d'affichage (touche pour changer)");
+	lv_obj_align(ut, LV_ALIGN_BOTTOM_LEFT, 0, -58);
+	unit_labels_refresh();
 
 	lv_obj_t* side = box(page, C_TILE, TILE_RADIUS);
 	lv_obj_set_size(side, BOARD_LCD_H_RES - 500 - 3 * PAD, PAGE_H - 2 * PAD);

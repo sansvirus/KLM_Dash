@@ -1,6 +1,7 @@
 #include "channels.h"
 
 #include <math.h>
+#include <stdbool.h>
 #include <stddef.h>
 
 #define FIELD_GETTER(fn, field) \
@@ -119,6 +120,93 @@ static const channel_t s_channels[CH_COUNT] = {
 	[CH_ETB_MAP] = { "Map ETB", "", "%.0f", CAT_ENGINE, 0, 4, OFF, OFF, 1, g_etb_map },
 };
 
-const channel_t* channel_get(uint8_t id) {
+/* ------------------------------------------------------------------ display units */
+
+static channel_t s_view[CH_COUNT];
+static bool s_view_ready;
+static uint8_t s_pressure = PRESSURE_KPA;
+static uint8_t s_mixture = MIXTURE_LAMBDA;
+static float s_stoich = 14.7f;
+
+static bool is_pressure(uint8_t id) {
+	return id == CH_MAP || id == CH_OIL_PRESS || id == CH_FUEL_PRESS || id == CH_BOOST_TARGET;
+}
+
+static bool is_lambda(uint8_t id) {
+	return id == CH_LAMBDA1 || id == CH_LAMBDA2 || id == CH_LAMBDA_TARGET || id == CH_AFR_TRIM;
+}
+
+/* display = base * scale (no offsets: kPa/bar/psi and lambda/AFR are all proportional) */
+static float scale_of(uint8_t id) {
+	if (is_pressure(id)) {
+		return s_pressure == PRESSURE_BAR ? 0.01f : (s_pressure == PRESSURE_PSI ? 0.145038f : 1.0f);
+	}
+	if (is_lambda(id) && s_mixture == MIXTURE_AFR) {
+		return s_stoich;
+	}
+	return 1.0f;
+}
+
+static void rebuild_view(void) {
+	for (uint8_t id = 0; id < CH_COUNT; id++) {
+		channel_t* v = &s_view[id];
+		*v = s_channels[id];
+		const float k = scale_of(id);
+		v->min *= k;
+		v->max *= k;
+		/* alarm_lo / alarm_hi stay in base units on purpose (see channels.h) */
+		if (is_pressure(id) && s_pressure == PRESSURE_BAR) {
+			v->unit = "bar";
+			v->fmt = "%.2f";
+			v->step = s_channels[id].step * 0.01f; /* 5 kPa -> 0.05 bar */
+		} else if (is_pressure(id) && s_pressure == PRESSURE_PSI) {
+			v->unit = "psi";
+			v->fmt = "%.1f";
+			v->step = 1.0f;
+		} else if (is_lambda(id) && s_mixture == MIXTURE_AFR) {
+			v->step = 0.1f;
+			switch (id) {
+			case CH_LAMBDA1: v->name = "AFR 1"; v->fmt = "%.1f"; break;
+			case CH_LAMBDA2: v->name = "AFR 2"; v->fmt = "%.1f"; break;
+			case CH_LAMBDA_TARGET: v->name = "AFR cible"; v->fmt = "%.1f"; break;
+			default: v->name = "Trim AFR"; v->unit = "AFR"; v->fmt = "%+.2f"; break;
+			}
+		}
+	}
+	s_view_ready = true;
+}
+
+void channels_set_units(uint8_t pressure, uint8_t mixture, float stoich) {
+	s_pressure = pressure < PRESSURE_UNIT_COUNT ? pressure : PRESSURE_KPA;
+	s_mixture = mixture < MIXTURE_UNIT_COUNT ? mixture : MIXTURE_LAMBDA;
+	s_stoich = (stoich >= 5.0f && stoich <= 20.0f) ? stoich : 14.7f;
+	rebuild_view();
+}
+
+const char* channels_pressure_unit_name(uint8_t pressure) {
+	static const char* names[PRESSURE_UNIT_COUNT] = { "kPa", "bar", "psi" };
+	return pressure < PRESSURE_UNIT_COUNT ? names[pressure] : names[0];
+}
+
+const channel_t* channel_base(uint8_t id) {
 	return id < CH_COUNT ? &s_channels[id] : &s_channels[CH_RPM];
+}
+
+const channel_t* channel_get(uint8_t id) {
+	if (!s_view_ready) {
+		rebuild_view();
+	}
+	return id < CH_COUNT ? &s_view[id] : &s_view[CH_RPM];
+}
+
+float channel_to_display(uint8_t id, float base) {
+	return isnan(base) ? NAN : base * scale_of(id);
+}
+
+float channel_from_display(uint8_t id, float shown) {
+	return isnan(shown) ? NAN : shown / scale_of(id);
+}
+
+float channel_value(uint8_t id, const klm_ecu_state_t* s) {
+	return channel_to_display(id, channel_base(id)->get(s));
 }

@@ -125,6 +125,12 @@ static const action_t s_actions[] = {
 
 #define ACTION_TOTAL ((int)(sizeof(s_actions) / sizeof(s_actions[0])))
 
+static float s_mixture_scale = 1.0f;
+
+void actions_set_mixture_scale(float k) {
+	s_mixture_scale = k > 0 ? k : 1.0f;
+}
+
 const action_t* action_get(uint16_t id) {
 	if (id == ACTION_NONE) {
 		return NULL;
@@ -189,7 +195,7 @@ bool action_value_text(const action_t* a, const klm_ecu_state_t* e, char* buf, s
 		return false;
 	}
 	if (a->arg >= BB_AFR_UP && a->arg <= BB_AFR_MIN && !isnan(e->afr_trim)) {
-		snprintf(buf, n, "%+.2f", (double)e->afr_trim);
+		snprintf(buf, n, "%+.2f", (double)(e->afr_trim * s_mixture_scale));
 		return true;
 	}
 	if (a->arg <= BB_ETB_MAP_RESET) { /* BB_ETB_MAP_UP is 0 */

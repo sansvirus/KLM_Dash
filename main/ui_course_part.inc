@@ -369,6 +369,7 @@ typedef struct {
 	uint8_t type;
 	tile_t tile;                 /* ITEM_VALUE */
 	lv_obj_t *rpm_bar, *rpm_value, *rpm_limit; /* ITEM_RPM */
+	bool rpm_show_limit;
 	uint32_t rpm_color_cache;
 	int32_t rpm_range;
 	lv_obj_t *gear, *speed;      /* ITEM_GEAR */
@@ -383,21 +384,29 @@ static lv_obj_t* s_grid_marks[GRID_COLS * GRID_ROWS];
 
 static void item_event_cb(lv_event_t* e);
 
-static void build_rpm(item_view_t* v, int w, int h) {
-	const bool big = h >= 2;
+/*
+ * Rev counter tile, sized from its grid span (gw x gh cells), not from pixels: a 2-cell tile
+ * with the 48 px font overlapped its "tr/min limite" text (photo 2026-12-04).
+ */
+static void build_rpm(item_view_t* v, int w, int h, int gw, int gh) {
+	const lv_font_t* font = gh >= 2 ? &lv_font_montserrat_48
+		: gw >= 4 ? &lv_font_montserrat_48
+		: gw == 3 ? &lv_font_montserrat_36
+		: &lv_font_montserrat_28;
+	v->rpm_show_limit = gw >= 3;
 	v->root = box(s_course_page, C_TILE, TILE_RADIUS);
 	lv_obj_set_size(v->root, w, h);
 	lv_obj_set_style_pad_all(v->root, 10, 0);
-	v->rpm_value = label(v->root, big ? &lv_font_montserrat_48 : &lv_font_montserrat_28, C_TEXT, "----");
-	lv_obj_align(v->rpm_value, LV_ALIGN_TOP_LEFT, 4, -4);
+	v->rpm_value = label(v->root, font, C_TEXT, "----");
+	lv_obj_align(v->rpm_value, LV_ALIGN_TOP_LEFT, 2, gh >= 2 ? 0 : -6);
 	v->rpm_limit = label(v->root, &lv_font_montserrat_14, C_DIM, "tr/min");
 	lv_obj_align(v->rpm_limit, LV_ALIGN_TOP_RIGHT, 0, 0);
 	v->rpm_bar = lv_bar_create(v->root);
-	lv_obj_set_size(v->rpm_bar, LV_PCT(100), big ? h / 3 : 30);
+	lv_obj_set_size(v->rpm_bar, LV_PCT(100), gh >= 2 ? h / 4 : (gw >= 4 ? 24 : 16));
 	lv_obj_align(v->rpm_bar, LV_ALIGN_BOTTOM_MID, 0, 0);
 	lv_bar_set_range(v->rpm_bar, 0, 8000);
 	v->rpm_range = 8000;
-	lv_obj_set_style_bg_color(v->rpm_bar, C_PILL, LV_PART_MAIN);
+	lv_obj_set_style_bg_color(v->rpm_bar, HEX(0x2C3038), LV_PART_MAIN); /* visible track */
 	lv_obj_set_style_radius(v->rpm_bar, LV_RADIUS_CIRCLE, LV_PART_MAIN);
 	lv_obj_set_style_radius(v->rpm_bar, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
 }
@@ -442,7 +451,7 @@ static void rebuild_course(void) {
 		const int w = span_px_w(it->w), h = span_px_h(it->h);
 		switch (it->type) {
 		case ITEM_RPM:
-			build_rpm(v, w, h);
+			build_rpm(v, w, h, it->w, it->h);
 			break;
 		case ITEM_GEAR:
 			build_gear(v, w, h);
@@ -532,8 +541,10 @@ static void update_rpm(item_view_t* v, bool slow) {
 		char buf[32];
 		fmt_value(buf, sizeof(buf), "%.0f", isnan(e->rpm) ? NAN : roundf(e->rpm / 10) * 10);
 		set_text(v->rpm_value, buf);
-		snprintf(buf, sizeof(buf), "tr/min   limite %d", (int)max_rpm);
-		set_text(v->rpm_limit, buf);
+		if (v->rpm_show_limit) {
+			snprintf(buf, sizeof(buf), "tr/min   limite %d", (int)max_rpm);
+			set_text(v->rpm_limit, buf);
+		}
 	}
 }
 
@@ -594,9 +605,9 @@ static void panel_refresh(void) {
 	if (it->type == ITEM_VALUE) {
 		const channel_t* c = channel_get((uint8_t)it->id);
 		lv_obj_set_style_text_color(s_panel_name, HEX(CAT[c->cat].title), 0);
-		fmt_value(buf, sizeof(buf), c->fmt, it->alarm_hi);
+		fmt_value(buf, sizeof(buf), c->fmt, channel_to_display((uint8_t)it->id, it->alarm_hi));
 		lv_label_set_text(s_panel_hi, isnan(it->alarm_hi) ? "off" : buf);
-		fmt_value(buf, sizeof(buf), c->fmt, it->alarm_lo);
+		fmt_value(buf, sizeof(buf), c->fmt, channel_to_display((uint8_t)it->id, it->alarm_lo));
 		lv_label_set_text(s_panel_lo, isnan(it->alarm_lo) ? "off" : buf);
 	}
 	if (s_panel_text) {
@@ -650,15 +661,16 @@ static void panel_alarm_cb(lv_event_t* e) {
 	const uintptr_t code = (uintptr_t)lv_event_get_user_data(e);
 	const bool high = code & 1;
 	const int op = (int)(code >> 1);
-	const channel_t* c = channel_get((uint8_t)s_panel_item.id);
-	float* v = high ? &s_panel_item.alarm_hi : &s_panel_item.alarm_lo;
+	const uint8_t id = (uint8_t)s_panel_item.id;
+	const channel_t* c = channel_get(id); /* display units: min, max, step */
+	float* v = high ? &s_panel_item.alarm_hi : &s_panel_item.alarm_lo; /* stored units */
 	if (op == 2) {
-		*v = isnan(*v) ? (c->min + c->max) / 2 : NAN;
+		*v = isnan(*v) ? channel_from_display(id, (c->min + c->max) / 2) : NAN;
 	} else {
-		if (isnan(*v)) {
-			*v = (c->min + c->max) / 2;
-		}
-		*v += (op == 1 ? 1 : -1) * c->step;
+		float shown = isnan(*v) ? (c->min + c->max) / 2 : channel_to_display(id, *v);
+		shown += (op == 1 ? 1 : -1) * c->step;
+		shown = roundf(shown / c->step) * c->step; /* stay on the display grid (0.05 bar, 1 psi...) */
+		*v = channel_from_display(id, shown);
 	}
 	panel_refresh();
 }

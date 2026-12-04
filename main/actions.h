@@ -47,5 +47,8 @@ const action_t* action_at(int index);
  */
 int action_ecu_state(const action_t* a, const klm_ecu_state_t* e);
 
+/* Lambda trim shown x this factor (stoich when the dash shows AFR, else 1). */
+void actions_set_mixture_scale(float k);
+
 /* A live value worth showing under the name (lambda trim, ETB map, TC trim); false if none. */
 bool action_value_text(const action_t* a, const klm_ecu_state_t* e, char* buf, size_t n);

@@ -78,4 +78,20 @@ enum {
 	CH_COUNT,
 };
 
-const channel_t* channel_get(uint8_t id);
+/*
+ * Display units (2026-12-04). channel_get() returns the channel as shown: name, unit, fmt, min,
+ * max and step in the chosen units. Values, alarm thresholds and alarm defaults stay in BASE
+ * units everywhere they are stored or compared (kPa, lambda); convert only for display.
+ */
+typedef enum { PRESSURE_KPA = 0, PRESSURE_BAR = 1, PRESSURE_PSI = 2, PRESSURE_UNIT_COUNT } pressure_unit_t;
+typedef enum { MIXTURE_LAMBDA = 0, MIXTURE_AFR = 1, MIXTURE_UNIT_COUNT } mixture_unit_t;
+
+void channels_set_units(uint8_t pressure, uint8_t mixture, float stoich);
+const char* channels_pressure_unit_name(uint8_t pressure);
+
+const channel_t* channel_get(uint8_t id);       /* display units */
+const channel_t* channel_base(uint8_t id);      /* stored units (kPa, lambda) */
+float channel_to_display(uint8_t id, float base);
+float channel_from_display(uint8_t id, float shown);
+/* Current value in display units, NAN if absent. */
+float channel_value(uint8_t id, const klm_ecu_state_t* s);

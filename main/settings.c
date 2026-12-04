@@ -10,7 +10,7 @@
 
 static const char* TAG = "settings";
 
-#define SETTINGS_VERSION 4 /* v3: grid layout + bar slots, v4: custom text */
+#define SETTINGS_VERSION 5 /* v3: grid layout + bar slots, v4: custom text, v5: units */
 #define NVS_NAMESPACE "klmdash"
 #define NVS_KEY "cfg"
 
@@ -45,14 +45,28 @@ typedef struct {
 	bool demo;
 } v3_settings_t;
 
+/* v4 blob: v5 without units and spare bytes. */
+typedef struct {
+	uint32_t version;
+	layout_t layout;
+	uint16_t bar[BAR_SLOTS];
+	char bar_label[BAR_SLOTS][LAYOUT_LABEL_LEN];
+	bool demo;
+} v4_settings_t;
+
 static dash_settings_t s_live;
+
+void settings_apply_units(const dash_settings_t* s) {
+	channels_set_units(s->pressure_unit, s->mixture_unit, s->stoich);
+	actions_set_mixture_scale(s->mixture_unit == MIXTURE_AFR ? s->stoich : 1.0f);
+}
 
 dash_settings_t* settings(void) {
 	return &s_live;
 }
 
 layout_item_t settings_value_item(uint8_t ch, int x, int y, int w, int h) {
-	const channel_t* c = channel_get(ch);
+	const channel_t* c = channel_base(ch); /* defaults in stored units */
 	layout_item_t it = { 0 };
 	it.type = ITEM_VALUE;
 	it.x = (uint8_t)x;
@@ -101,6 +115,21 @@ void settings_defaults(dash_settings_t* s) {
 	settings_default_layout(s);
 	settings_default_bar(s);
 	s->demo = false;
+	s->pressure_unit = PRESSURE_BAR;
+	s->mixture_unit = MIXTURE_LAMBDA;
+	s->stoich = 14.7f;
+}
+
+static bool convert_v4(const v4_settings_t* old, dash_settings_t* s) {
+	if (old->version != 4) {
+		return false;
+	}
+	settings_defaults(s);
+	s->layout = old->layout;
+	memcpy(s->bar, old->bar, sizeof(s->bar));
+	memcpy(s->bar_label, old->bar_label, sizeof(s->bar_label));
+	s->demo = old->demo;
+	return true;
 }
 
 static bool convert_v2(const v2_settings_t* old, dash_settings_t* s) {
@@ -146,6 +175,15 @@ static bool convert_v3(const v3_settings_t* old, dash_settings_t* s) {
 }
 
 static void validate(dash_settings_t* s) {
+	if (s->pressure_unit >= PRESSURE_UNIT_COUNT) {
+		s->pressure_unit = PRESSURE_BAR;
+	}
+	if (s->mixture_unit >= MIXTURE_UNIT_COUNT) {
+		s->mixture_unit = MIXTURE_LAMBDA;
+	}
+	if (!(s->stoich >= 5.0f && s->stoich <= 20.0f)) {
+		s->stoich = 14.7f;
+	}
 	for (int i = 0; i < s->layout.count && i < LAYOUT_MAX; i++) {
 		s->layout.items[i].label[LAYOUT_LABEL_LEN - 1] = 0;
 	}
@@ -177,6 +215,12 @@ void settings_load(dash_settings_t* s) {
 		if (nvs_get_blob(h, NVS_KEY, NULL, &len) == ESP_OK) {
 			if (len == sizeof(*s)) {
 				ok = nvs_get_blob(h, NVS_KEY, s, &len) == ESP_OK && s->version == SETTINGS_VERSION;
+			} else if (len == sizeof(v4_settings_t)) {
+				v4_settings_t old;
+				ok = nvs_get_blob(h, NVS_KEY, &old, &len) == ESP_OK && convert_v4(&old, s);
+				if (ok) {
+					ESP_LOGI(TAG, "settings v4 converted to v5");
+				}
 			} else if (len == sizeof(v3_settings_t)) {
 				v3_settings_t old;
 				ok = nvs_get_blob(h, NVS_KEY, &old, &len) == ESP_OK && convert_v3(&old, s);
@@ -196,9 +240,9 @@ void settings_load(dash_settings_t* s) {
 	if (!ok) {
 		ESP_LOGI(TAG, "no stored settings, using defaults");
 		settings_defaults(s);
-		return;
 	}
 	validate(s);
+	settings_apply_units(s);
 }
 
 void settings_save(const dash_settings_t* s) {
