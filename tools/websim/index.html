@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KLM Dash simulateur</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,500..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: workshop bench, precise and calm. IDEA: the dash itself, mounted in its bezel on the bench.
+   PICTURE: the live screen (real firmware UI) is the page. COLOUR: carbon black, KL blue #0047ab, signal red accent.
+   TYPE: Archivo wide for titles, Archivo for text. LAYOUT: title row, the screen large, controls under it. */
+:root{color-scheme:light dark;--bg:light-dark(#eceef1,#0b0c0e);--ink:light-dark(#121418,#eef0f3);--dim:light-dark(#5b616b,#8f96a1);--blue:#0047ab;--red:#e4342b;--panel:light-dark(#ffffff,#16181c);--line:light-dark(#d5d9df,#272a30)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:1180px;margin:0 auto;padding:clamp(18px,3vw,40px) max(4vw,14px)}
+h1{font:800 clamp(28px,4vw,44px)/1.05 Archivo,sans-serif;font-stretch:118%;margin:0 0 6px;text-wrap:balance}
+h1 b{color:var(--blue)}
+.lead{color:var(--dim);margin:0 0 20px;max-width:70ch}
+</style>
+<div class="wrap">
+<h1><b>KLM</b> Dash, simulateur</h1>
+<p class="lead">Le vrai code de l'écran (interface, réglages, données de démo), compilé pour le navigateur. Tu cliques comme tu toucherais l'écran.</p>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:16px}
+.seg{display:inline-flex;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px}
+.seg button,.btn{font:600 15px Archivo,sans-serif;min-height:44px;padding:0 18px;border-radius:999px;border:0;cursor:pointer;color:var(--ink);background:transparent}
+.seg button[aria-pressed=true]{background:var(--blue);color:#fff}
+.btn{background:var(--panel);border:1px solid var(--line)}
+.btn:hover,.seg button:hover{filter:brightness(1.08)}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.state{margin-left:auto;color:var(--dim);font-size:14px;white-space:nowrap}
+</style>
+<div class="bar">
+  <div class="seg" role="group" aria-label="Écran">
+    <button id="v800" aria-pressed="true">7" ESP32-S3 · 800×480</button>
+    <button id="v1024" aria-pressed="false">7" ESP32-P4 · 1024×600</button>
+  </div>
+  <button class="btn" id="restart">Redémarrer (revoir le logo)</button>
+  <button class="btn" id="reset">Réglages d'origine</button>
+  <span class="state" id="state">Chargement…</span>
+</div>
+
+<style>
+.bezel{max-width:min(100%,max(560px,calc((100svh - 250px) * 1.66)));margin:0 auto;position:relative;background:linear-gradient(160deg,#2a2d33,#0d0e10 55%,#1b1d21);border-radius:28px;padding:clamp(10px,2vw,22px);box-shadow:0 30px 60px -30px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.12)}
+.bezel::after{content:"";position:absolute;left:50%;bottom:6px;width:46px;height:4px;margin-left:-23px;border-radius:2px;background:#33363c}
+.screen{position:relative;border-radius:8px;overflow:hidden;background:#000;line-height:0}
+canvas{display:block;width:100%;height:auto;touch-action:none;cursor:pointer;user-select:none;-webkit-user-select:none}
+.load{position:absolute;inset:0;display:grid;place-items:center;color:#9aa1ab;font-size:15px;line-height:1.4;background:#000}
+.load[hidden]{display:none}
+</style>
+<div class="bezel">
+  <div class="screen">
+    <canvas id="c" width="800" height="480" aria-label="Écran du tableau de bord"></canvas>
+    <div class="load" id="load">Chargement du firmware…</div>
+  </div>
+</div>
+
+<style>
+.help{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:22px}
+.help div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.help h2{font:700 16px Archivo,sans-serif;margin:0 0 4px}
+.help p{margin:0;color:var(--dim);font-size:15px}
+.note{color:var(--dim);font-size:13px;margin-top:16px}
+</style>
+<div class="help">
+  <div><h2>Toucher</h2><p>Un clic sur un onglet, un bouton ou une tuile. Les boutons PIT réagissent tant que tu maintiens le clic.</p></div>
+  <div><h2>Personnaliser</h2><p>Maintiens 1 s sur une tuile ou sur un fond vide : mode édition. Glisse une tuile pour la déplacer, clique-la pour la régler, clique le nom de la page pour le renommer.</p></div>
+  <div><h2>Réglages</h2><p>Page DIAG : unités (bar, psi, AFR), style relief ou plat, compteur de FPS.</p></div>
+</div>
+<p class="note">Valeurs de démo, sans ECU. Tes pages, noms et boutons sont gardés dans ce navigateur. Le nombre de FPS affiché est celui de ton ordinateur, pas de l'écran réel.</p>
+</div>
+
+<script>
+{
+const canvas = document.getElementById('c'), ctx = canvas.getContext('2d');
+const stateEl = document.getElementById('state'), loadEl = document.getElementById('load');
+const modules = {};
+let sim = null, variant = '800', raf = 0, last = 0, savedSig = '';
+
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+};
+const key = () => 'klmdash.settings.' + variant;
+
+async function getModule(v) {
+  if (modules[v]) return modules[v];
+  const res = await fetch('klm_dash_' + v + '.wasm');
+  if (!res.ok) throw new Error('fichier ' + res.status);
+  const total = +res.headers.get('Content-Length') || 0;
+  const reader = res.body.getReader(); const parts = []; let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read(); if (done) break;
+    parts.push(value); got += value.length;
+    loadEl.textContent = 'Chargement du firmware… ' + Math.round(got / 1024) + (total ? ' / ' + Math.round(total / 1024) : '') + ' Ko';
+  }
+  const bytes = new Uint8Array(got); let o = 0; for (const p of parts) { bytes.set(p, o); o += p.length; }
+  modules[v] = await WebAssembly.compile(bytes);
+  return modules[v];
+}
+
+const toB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); };
+const fromB64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+
+async function start() {
+  cancelAnimationFrame(raf);
+  loadEl.hidden = false; stateEl.textContent = 'Chargement…';
+  try {
+    const mod = await getModule(variant);
+    const inst = await WebAssembly.instantiate(mod, {});
+    const e = inst.exports;
+    if (e._initialize) e._initialize();
+    const saved = store.get(key());
+    if (saved) {
+      const blob = fromB64(saved);
+      new Uint8Array(e.memory.buffer, e.sim_settings_ptr(), blob.length).set(blob);
+      e.sim_settings_set_len(blob.length);
+    }
+    savedSig = saved || '';
+    e.sim_start();
+    const W = e.sim_width(), H = e.sim_height();
+    canvas.width = W; canvas.height = H;
+    sim = { e, W, H, img: ctx.createImageData(W, H), frames: 0, t0: performance.now(), saveAt: 0 };
+    loadEl.hidden = true;
+    last = performance.now();
+    raf = requestAnimationFrame(loop);
+  } catch (err) {
+    loadEl.textContent = 'Le simulateur ne peut pas démarrer dans ce navigateur (' + err.message + ').';
+    stateEl.textContent = 'Erreur';
+  }
+}
+
+function loop(now) {
+  const s = sim; if (!s) return;
+  s.e.sim_tick(Math.max(1, Math.round(now - last))); last = now;
+  if (s.e.sim_frame_ready()) {
+    s.img.data.set(new Uint8ClampedArray(s.e.memory.buffer, s.e.sim_fb(), s.W * s.H * 4));
+    ctx.putImageData(s.img, 0, 0); s.frames++;
+  }
+  if (now - s.t0 > 1000) { stateEl.textContent = s.W + '×' + s.H + ' · ' + s.frames + ' images/s'; s.frames = 0; s.t0 = now; }
+  if (now > s.saveAt) { s.saveAt = now + 1500; save(); }
+  raf = requestAnimationFrame(loop);
+}
+
+function save() {
+  const e = sim && sim.e; if (!e) return;
+  const n = e.sim_settings_len(); if (!n) return;
+  const b64 = toB64(new Uint8Array(e.memory.buffer, e.sim_settings_ptr(), n));
+  if (b64 !== savedSig) { savedSig = b64; store.set(key(), b64); }
+}
+
+let down = false;
+function touch(ev, pressed) {
+  if (!sim) return;
+  const r = canvas.getBoundingClientRect();
+  const x = Math.round((ev.clientX - r.left) * sim.W / r.width), y = Math.round((ev.clientY - r.top) * sim.H / r.height);
+  sim.e.sim_touch(Math.min(sim.W - 1, Math.max(0, x)), Math.min(sim.H - 1, Math.max(0, y)), pressed ? 1 : 0);
+}
+canvas.addEventListener('pointerdown', (ev) => { down = true; canvas.setPointerCapture(ev.pointerId); touch(ev, true); ev.preventDefault(); });
+canvas.addEventListener('pointermove', (ev) => { if (down) touch(ev, true); });
+const up = (ev) => { if (!down) return; down = false; touch(ev, false); };
+canvas.addEventListener('pointerup', up);
+canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
+
+function choose(v) {
+  if (v === variant && sim) return;
+  save(); variant = v;
+  document.getElementById('v800').setAttribute('aria-pressed', v === '800');
+  document.getElementById('v1024').setAttribute('aria-pressed', v === '1024');
+  start();
+}
+document.getElementById('v800').addEventListener('click', () => choose('800'));
+document.getElementById('v1024').addEventListener('click', () => choose('1024'));
+document.getElementById('restart').addEventListener('click', () => { save(); start(); });
+document.getElementById('reset').addEventListener('click', () => { store.del(key()); savedSig = ''; sim = null; start(); });
+
+start();
+}
+</script>
+</body>
+</html>
