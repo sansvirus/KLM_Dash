@@ -114,6 +114,26 @@ static void test_v5_conversion(void) {
 	CHECK(strcmp(r.page_name[1], "ALS/TC") == 0);
 	CHECK(strcmp(r.page_name[3], "EGT") == 0);
 	CHECK(r.pages[1].items[0].id == IND_ALS_TUNE);
+	/* corner dot: kept on a value tile, dropped when unknown or on another item type */
+	r.pages[2].items[0].led = IND_FAN1;   /* TEMP: value tile */
+	r.pages[2].items[1].led = 200;        /* unknown indicator */
+	r.pages[4].items[0].led = IND_FAN1;   /* CRUISE: status tile */
+	settings_save(&r);
+	static dash_settings_t q;
+	settings_load(&q);
+	CHECK(q.pages[2].items[0].led == IND_FAN1);
+	CHECK(q.pages[2].items[1].led == 0);
+	CHECK(q.pages[4].items[0].led == 0);
+	/* ECU protocol: kept, unknown value back to epicEFI */
+	CHECK(q.ecu_proto == ECU_PROTO_KLM); /* zero in every older blob */
+	q.ecu_proto = ECU_PROTO_SPEEDUINO;
+	settings_save(&q);
+	settings_load(&r);
+	CHECK(r.ecu_proto == ECU_PROTO_SPEEDUINO);
+	r.ecu_proto = 7;
+	settings_save(&r);
+	settings_load(&q);
+	CHECK(q.ecu_proto == ECU_PROTO_KLM);
 	/* an unterminated name is cut */
 	memset(r.page_name[2], 'X', PAGE_NAME_LEN);
 	settings_save(&r);

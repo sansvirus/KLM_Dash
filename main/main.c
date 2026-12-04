@@ -88,6 +88,7 @@ void app_main(void) {
 
 	dash_state_init();
 	dash_state_set_demo(settings()->demo);
+	dash_state_set_protocol(settings()->ecu_proto);
 
 	board_t board;
 	ESP_ERROR_CHECK(board_init(&board));

@@ -15,7 +15,10 @@
 #include "layout.h"
 
 #define BAR_SLOTS 6
-#define USER_PAGES 5        /* grid pages; DIAG stays fixed after them */
+#define USER_PAGES 5
+/* Which ECU feeds the dash (settings.ecu_proto) */
+#define ECU_PROTO_KLM 0       /* epicEFI, KLM Dash protocol: values, states, buttons and commands */
+#define ECU_PROTO_SPEEDUINO 1 /* Speeduino "Haltech" CAN broadcast: values only, nothing sent */        /* grid pages; DIAG stays fixed after them */
 #define PAGE_NAME_LEN 10    /* 9 characters + NUL */
 #define SETTINGS_VERSION_CURRENT 6 /* blob version, also sent to KLM Studio (pc_link_server.c) */
 
@@ -30,7 +33,8 @@ typedef struct {
 	uint8_t mixture_unit;     /* mixture_unit_t */
 	float stoich;             /* AFR at lambda 1 when mixture_unit = AFR */
 	uint8_t flat_style;       /* 0 = relief (gloss, default), 1 = flat; was spare: old blobs read 0 */
-	uint8_t spare[31];        /* zero; room for later options without a new blob version */
+	uint8_t ecu_proto;        /* ECU_PROTO_*: 0 = epicEFI KLM protocol (default), 1 = Speeduino CAN; was spare */
+	uint8_t spare[30];        /* zero; room for later options without a new blob version */
 } dash_settings_t;
 
 /* Pushes the unit choices to channels.c (call after load or after changing them). */

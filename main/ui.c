@@ -509,7 +509,8 @@ static void update_status_bar(void) {
 	} else if (!s_snap.ecu_link_ok) {
 		set_text(st_ecu.text, "ECU --");
 		pill_set(&st_ecu, true, C_ALARM_BG, C_ALARM_FG);
-	} else if (!e->dash_link_ok) {
+	} else if (!e->dash_link_ok && settings()->ecu_proto != ECU_PROTO_SPEEDUINO) {
+		/* Speeduino never acknowledges the dash (read-only): heard = OK */
 		set_text(st_ecu.text, "LIEN");
 		pill_set(&st_ecu, true, C_WARN_BG, C_WARN_FG);
 	} else {
@@ -630,6 +631,19 @@ static void style_cb(lv_event_t* e) {
 	rebuild_all_grids();
 }
 
+static const char* ecu_name(void) {
+	return settings()->ecu_proto == ECU_PROTO_SPEEDUINO ? "Speeduino (CAN)" : "epicEFI (KLM)";
+}
+
+/* epicEFI <-> Speeduino: the decoder changes at once, the received values start again from "--". */
+static void ecu_cb(lv_event_t* e) {
+	dash_settings_t* st = settings();
+	st->ecu_proto = st->ecu_proto == ECU_PROTO_SPEEDUINO ? ECU_PROTO_KLM : ECU_PROTO_SPEEDUINO;
+	settings_save(st);
+	dash_state_set_protocol(st->ecu_proto);
+	lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), ecu_name());
+}
+
 static void edit_pages_cb(lv_event_t* e) {
 	(void)e;
 	enter_edit();
@@ -656,6 +670,16 @@ static void create_diag(lv_obj_t* page) {
 	lv_obj_t* ut = label(card, &lv_font_montserrat_14, C_DIM, "Unites d'affichage (touche pour changer)");
 	lv_obj_align(ut, LV_ALIGN_BOTTOM_LEFT, 0, -58);
 	unit_labels_refresh();
+
+	/* which ECU feeds the dash */
+	lv_obj_t* er = row(card, 470, 50, 10);
+	lv_obj_align(er, LV_ALIGN_BOTTOM_LEFT, 0, -84);
+	lv_obj_set_flex_flow(er, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(er, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	label(er, &lv_font_montserrat_16, C_DIM, "ECU");
+	lv_obj_t* ecu = pill_button(er, ecu_name(), 230, 48, HEX(0x042C53));
+	lv_obj_set_style_text_font(lv_obj_get_child(ecu, 0), &lv_font_montserrat_16, 0);
+	lv_obj_add_event_cb(ecu, ecu_cb, LV_EVENT_CLICKED, NULL);
 
 	lv_obj_t* side = box(page, C_TILE, TILE_RADIUS);
 	lv_obj_set_size(side, BOARD_LCD_H_RES - 500 - 3 * PAD, PAGE_H - 2 * PAD);
@@ -730,6 +754,19 @@ static void update_diag(void) {
 	}
 	const bool proto_ok = e->proto_major == KLM_PROTOCOL_MAJOR;
 	static char text[512];
+	if (settings()->ecu_proto == ECU_PROTO_SPEEDUINO) {
+		/* read-only: Speeduino's "Haltech" CAN broadcast, no identity, no codes, nothing sent */
+		snprintf(text, sizeof(text),
+			"Carte : %s\n"
+			"ECU : Speeduino, broadcast CAN Haltech\n"
+			"Lecture seule : les boutons n'envoient rien\n"
+			"Liaison : %s\n"
+			"Trames recues %lu  %s",
+			BOARD_NAME, s_snap.ecu_link_ok ? "OK" : "aucune trame 0x360",
+			(unsigned long)e->rx_good, s_snap.bus_off ? "BUS-OFF" : "");
+		set_text(diag_label, text);
+		return;
+	}
 	snprintf(text, sizeof(text),
 		"Carte : %s\n"
 		"Protocole ECU %u.%u  %s\n"

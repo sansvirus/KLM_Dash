@@ -251,6 +251,7 @@ typedef struct {
 	lv_obj_t* cats;
 	lv_obj_t* grid;
 	uint16_t selected;       /* channel, action or indicator id */
+	bool allow_none;         /* CHOOSE_STATUS for a tile's dot: offers "-- aucun --" (id 0) */
 	void (*on_change)(void);
 } chooser_t;
 
@@ -314,6 +315,9 @@ static void chooser_fill(void) {
 		chooser_button(s_ch.cats, s_ch.cat_names[i], i == s_ch.cat, C_DIM, 96, 34, chooser_cat_cb, (uintptr_t)i);
 	}
 	if (s_ch.kind == CHOOSE_STATUS) {
+		if (s_ch.allow_none) {
+			chooser_button(s_ch.grid, "-- aucun --", s_ch.selected == 0, C_DIM, 96, 44, chooser_pick_cb, 0);
+		}
 		for (int i = 0; i < indicator_count(); i++) {
 			const indicator_t* ind = indicator_at(i);
 			if (strcmp(ind->group, s_ch.cat_names[s_ch.cat]) != 0) {
@@ -361,8 +365,10 @@ static void chooser_add_group(const char* g) {
 	}
 }
 
-static void chooser_create(lv_obj_t* parent, int w, int h, uint8_t kind, uint16_t selected, void (*on_change)(void)) {
+static void chooser_create(lv_obj_t* parent, int w, int h, uint8_t kind, uint16_t selected, void (*on_change)(void),
+	bool allow_none) {
 	memset(&s_ch, 0, sizeof(s_ch));
+	s_ch.allow_none = allow_none;
 	s_ch.kind = kind;
 	s_ch.selected = selected;
 	s_ch.on_change = on_change;
@@ -409,6 +415,9 @@ typedef struct {
 	uint16_t status_id;
 	bool status_custom;          /* custom text replaces the indicator name */
 	uint32_t st_bg_cache, st_fg_cache;
+	lv_obj_t* led;               /* ITEM_VALUE: optional indicator dot */
+	uint16_t led_id;
+	int8_t led_on;               /* -1 unknown */
 	uint32_t edit_cache;
 } item_view_t;
 
@@ -512,6 +521,36 @@ static void update_status(item_view_t* v) {
 	set_fg(v->status, &v->st_fg_cache, on && ind ? HEX(ind->on_fg) : C_SUBTLE);
 }
 
+/* Indicator dot in a value tile's top-right corner; the unit moves left to make room. */
+static void build_led(item_view_t* v, const layout_item_t* it) {
+	const int d = it->h >= 2 ? 18 : 14;
+	v->led = box(v->tile.box, HEX(0x2A2F35), d / 2);
+	lv_obj_set_size(v->led, d, d);
+	lv_obj_set_style_border_width(v->led, 1, 0);
+	lv_obj_set_style_border_color(v->led, HEX(0x3A4048), 0);
+	lv_obj_set_style_outline_width(v->led, 3, 0); /* halo when lit */
+	lv_obj_set_style_outline_opa(v->led, LV_OPA_TRANSP, 0);
+	lv_obj_align(v->led, LV_ALIGN_TOP_RIGHT, 0, 1);
+	lv_obj_align(v->tile.unit, LV_ALIGN_TOP_RIGHT, -(d + 6), 0);
+	v->led_id = it->led;
+	v->led_on = -1;
+}
+
+static void update_led(item_view_t* v) {
+	const indicator_t* ind = indicator_get(v->led_id);
+	char text[24];
+	const int on = ind && s_snap.ecu_link_ok && indicator_state(ind, &s_snap.ecu, text, sizeof(text)) == 1;
+	if (on == v->led_on) {
+		return;
+	}
+	v->led_on = (int8_t)on;
+	const lv_color_t c = on ? HEX(ind->on_fg) : HEX(0x2A2F35);
+	lv_obj_set_style_bg_color(v->led, c, 0);
+	lv_obj_set_style_border_color(v->led, on ? c : HEX(0x3A4048), 0);
+	lv_obj_set_style_outline_color(v->led, c, 0);
+	lv_obj_set_style_outline_opa(v->led, on ? LV_OPA_40 : LV_OPA_TRANSP, 0);
+}
+
 static void update_grid(int p, bool slow);
 
 static void rebuild_grid(int p) {
@@ -551,6 +590,9 @@ static void rebuild_grid(int p) {
 				lv_label_set_text(v->tile.title, it->label);
 			}
 			v->root = v->tile.box;
+			if (indicator_get(it->led)) {
+				build_led(v, it);
+			}
 			break;
 		}
 		lv_obj_set_pos(v->root, cell_px_x(it->x), cell_px_y(it->y));
@@ -675,6 +717,9 @@ static void update_grid(int p, bool slow) {
 			break;
 		default:
 			tile_update(&v->tile, false);
+			if (v->led) {
+				update_led(v);
+			}
 			break;
 		}
 	}
@@ -686,6 +731,8 @@ static int s_panel_index;  /* layout item, or -1 for a bar slot */
 static int s_panel_slot;   /* bar slot when s_panel_index == -1 */
 static layout_item_t s_panel_item;
 static lv_obj_t *s_panel_name, *s_panel_text, *s_panel_size, *s_panel_lo, *s_panel_hi, *s_panel_msg;
+static lv_obj_t *s_panel_left, *s_panel_led, *s_panel_led_btn;
+static bool s_panel_led_mode; /* value tile: the left list picks the corner dot instead of the value */
 static lv_obj_t *s_kb_layer, *s_kb_ta;
 
 static const char* panel_default_name(void) {
@@ -725,6 +772,12 @@ static void panel_refresh(void) {
 		snprintf(buf, sizeof(buf), "%u x %u", it->w, it->h);
 		lv_label_set_text(s_panel_size, buf);
 	}
+	if (s_panel_led) {
+		const indicator_t* ind = indicator_get(it->led);
+		snprintf(buf, sizeof(buf), "Voyant : %s", ind ? ind->name : "aucun");
+		lv_label_set_text(s_panel_led, buf);
+		lv_label_set_text(lv_obj_get_child(s_panel_led_btn, 0), s_panel_led_mode ? "Valeur" : "Voyant");
+	}
 }
 
 static void panel_chooser_changed(void) {
@@ -736,6 +789,31 @@ static void panel_chooser_changed(void) {
 	} else {
 		s_panel_item.id = s_ch.selected;
 	}
+	panel_refresh();
+}
+
+static void panel_led_changed(void) {
+	s_panel_item.led = (uint8_t)s_ch.selected;
+	panel_refresh();
+}
+
+/* Left list: the value, or (value tiles) the indicator shown as a dot in the corner. */
+static void panel_left_fill(void) {
+	lv_obj_clean(s_panel_left);
+	const int h = BOARD_LCD_V_RES - 20 - 28;
+	if (s_panel_led_mode) {
+		chooser_create(s_panel_left, PANEL_LEFT_W, h, CHOOSE_STATUS, s_panel_item.led, panel_led_changed, true);
+		return;
+	}
+	const uint8_t kind = s_panel_item.type == ITEM_BUTTON ? CHOOSE_ACTION
+		: s_panel_item.type == ITEM_STATUS ? CHOOSE_STATUS : CHOOSE_VALUE;
+	chooser_create(s_panel_left, PANEL_LEFT_W, h, kind, s_panel_item.id, panel_chooser_changed, false);
+}
+
+static void panel_led_mode_cb(lv_event_t* e) {
+	(void)e;
+	s_panel_led_mode = !s_panel_led_mode;
+	panel_left_fill();
 	panel_refresh();
 }
 
@@ -890,7 +968,7 @@ static void panel_delete_cb(lv_event_t* e) {
 }
 
 static lv_obj_t* small_row(lv_obj_t* parent, const char* title) {
-	lv_obj_t* r = row(parent, 300, 46, 6);
+	lv_obj_t* r = row(parent, 300, 40, 6);
 	lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_t* t = label(r, &lv_font_montserrat_16, C_DIM, title);
@@ -902,6 +980,8 @@ static void build_panel(const char* title) {
 	lv_obj_t* panel = modal_open(BOARD_LCD_H_RES - 20, BOARD_LCD_V_RES - 20);
 	const int inner_h = BOARD_LCD_V_RES - 20 - 28;
 	s_panel_size = s_panel_lo = s_panel_hi = NULL;
+	s_panel_left = s_panel_led = s_panel_led_btn = NULL;
+	s_panel_led_mode = false;
 
 	const bool choose = s_panel_item.type == ITEM_VALUE || s_panel_item.type == ITEM_BUTTON || s_panel_item.type == ITEM_STATUS;
 	if (choose) {
@@ -912,9 +992,8 @@ static void build_panel(const char* title) {
 		lv_obj_set_style_border_width(left, 0, 0);
 		lv_obj_set_style_pad_all(left, 0, 0);
 		lv_obj_remove_flag(left, LV_OBJ_FLAG_SCROLLABLE);
-		const uint8_t kind = s_panel_item.type == ITEM_BUTTON ? CHOOSE_ACTION
-			: s_panel_item.type == ITEM_STATUS ? CHOOSE_STATUS : CHOOSE_VALUE;
-		chooser_create(left, PANEL_LEFT_W, inner_h, kind, s_panel_item.id, panel_chooser_changed);
+		s_panel_left = left;
+		panel_left_fill();
 	}
 
 	lv_obj_t* right = lv_obj_create(panel);
@@ -924,7 +1003,7 @@ static void build_panel(const char* title) {
 	lv_obj_set_style_border_width(right, 0, 0);
 	lv_obj_set_style_pad_all(right, 0, 0);
 	lv_obj_set_flex_flow(right, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_style_pad_gap(right, 6, 0);
+	lv_obj_set_style_pad_gap(right, 4, 0);
 	lv_obj_remove_flag(right, LV_OBJ_FLAG_SCROLLABLE);
 
 	label(right, &lv_font_montserrat_14, C_DIM, title);
@@ -935,7 +1014,7 @@ static void build_panel(const char* title) {
 	/* the rev counter and the gear tile have no title to replace */
 	s_panel_text = NULL;
 	if (choose) {
-		lv_obj_t* tr = row(right, 300, 46, 6);
+		lv_obj_t* tr = row(right, 300, 44, 6);
 		lv_obj_set_flex_flow(tr, LV_FLEX_FLOW_ROW);
 		lv_obj_set_flex_align(tr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 		s_panel_text = label(tr, &lv_font_montserrat_16, C_TEXT, "");
@@ -955,6 +1034,16 @@ static void build_panel(const char* title) {
 	}
 
 	if (s_panel_item.type == ITEM_VALUE) {
+		/* corner dot: "Voyant" switches the left list to the indicators, "Valeur" back */
+		lv_obj_t* lr = row(right, 300, 44, 6);
+		lv_obj_set_flex_flow(lr, LV_FLEX_FLOW_ROW);
+		lv_obj_set_flex_align(lr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+		s_panel_led = label(lr, &lv_font_montserrat_16, C_TEXT, "");
+		lv_obj_set_width(s_panel_led, 180);
+		lv_label_set_long_mode(s_panel_led, LV_LABEL_LONG_DOT);
+		s_panel_led_btn = pill_button(lr, "Voyant", 110, 42, HEX(0x042C53));
+		lv_obj_add_event_cb(s_panel_led_btn, panel_led_mode_cb, LV_EVENT_CLICKED, NULL);
+
 		static const char* titles[2] = { "Al. basse", "Al. haute" };
 		for (int high = 1; high >= 0; high--) {
 			lv_obj_t* r = small_row(right, titles[high]);

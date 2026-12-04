@@ -45,6 +45,9 @@ void dash_state_bbox(uint16_t cmd);
 
 /* Demo mode: the snapshot carries synthetic, animated ECU data instead of CAN data. */
 void dash_state_set_demo(bool on);
+/* ECU_PROTO_* (settings.h). Changing it clears the received state. */
+void dash_state_set_protocol(uint8_t proto);
+uint8_t dash_state_protocol(void);
 bool dash_state_get_demo(void);
 
 uint32_t dash_now_ms(void);

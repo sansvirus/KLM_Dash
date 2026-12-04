@@ -2,6 +2,7 @@
 
 #include "board.h"
 #include "dash_state.h"
+#include "settings.h"
 #include "driver/twai.h"
 #include "esp_check.h"
 #include "esp_log.h"
@@ -58,6 +59,9 @@ static void tx_task(void* arg) {
 	for (;;) {
 		vTaskDelayUntil(&wake, pdMS_TO_TICKS(COMMAND_PERIOD_MS));
 		handle_bus_state();
+		if (dash_state_protocol() == ECU_PROTO_SPEEDUINO) {
+			continue; /* read-only: nothing is ever sent on a Speeduino bus */
+		}
 
 		twai_message_t msg = { 0 };
 		klm_command_t* cmd = dash_state_command(dash_now_ms());

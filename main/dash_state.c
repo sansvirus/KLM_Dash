@@ -1,5 +1,8 @@
 #include "dash_state.h"
 
+#include "settings.h"
+#include "speeduino_can.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -115,9 +118,28 @@ void dash_state_init(void) {
 #define LOCK() xSemaphoreTake(s_lock, portMAX_DELAY)
 #define UNLOCK() xSemaphoreGive(s_lock)
 
+static uint8_t s_proto = ECU_PROTO_KLM;
+
+void dash_state_set_protocol(uint8_t proto) {
+	LOCK();
+	if (proto != s_proto) {
+		s_proto = proto;
+		klm_state_init(&s_ecu); /* nothing from the other protocol survives */
+	}
+	UNLOCK();
+}
+
+uint8_t dash_state_protocol(void) {
+	return s_proto;
+}
+
 void dash_state_on_frame(uint32_t base_id, uint32_t id, const uint8_t* data, uint8_t dlc, uint32_t now_ms) {
 	LOCK();
-	klm_decode(&s_ecu, base_id, id, data, dlc, now_ms);
+	if (s_proto == ECU_PROTO_SPEEDUINO) {
+		spd_decode(&s_ecu, id, data, dlc, now_ms);
+	} else {
+		klm_decode(&s_ecu, base_id, id, data, dlc, now_ms);
+	}
 	UNLOCK();
 }
 

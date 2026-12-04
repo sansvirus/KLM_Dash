@@ -310,10 +310,16 @@ static void validate(dash_settings_t* s) {
 			if (it->type == ITEM_STATUS && !indicator_get(it->id)) {
 				it->id = 1;
 			}
+			if (it->type != ITEM_VALUE || !indicator_get(it->led)) {
+				it->led = 0;
+			}
 		}
 	}
 	if (s->flat_style > 1) {
 		s->flat_style = 0;
+	}
+	if (s->ecu_proto > ECU_PROTO_SPEEDUINO) {
+		s->ecu_proto = ECU_PROTO_KLM;
 	}
 	for (int i = 0; i < BAR_SLOTS; i++) {
 		if (!action_get(s->bar[i])) {

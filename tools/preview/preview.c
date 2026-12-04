@@ -124,10 +124,71 @@ int main(void) {
 	save("status_panel.ppm");
 	modal_close();
 	exit_edit_cb(NULL);
+	/* value tile with a corner dot: COURSE "Eau" (item 4) gets "Ventilo 1" */
+	lv_tabview_set_active(s_tabview, 0, LV_ANIM_OFF);
+	enter_edit();
+	run(500);
+	open_item_panel(4);
+	run(200);
+	panel_led_mode_cb(NULL);
+	run(200);
+	save("led_panel.ppm");
+	s_panel_item.led = IND_FAN1;
+	panel_ok_cb(NULL);
+	s_panel_item.led = 0;
+	open_item_panel(2);
+	s_panel_item.led = IND_PUMP;
+	panel_ok_cb(NULL);
+	exit_edit_cb(NULL);
+	run(1500);
+	save("led_tiles.ppm");
 	lv_tabview_set_active(s_tabview, 1, LV_ANIM_OFF);
 	update_status_bar();
 	run(1200);
 	save("renamed.ppm");
+
+	/* Speeduino mode: demo off, frames encoded as Speeduino's comms_CAN.cpp DashMessage() does
+	   (6420 rpm, MAP 185 kPa, TPS 78.5 %, fuel 43 psi, oil 65 psi, advance 24, AFR 12.5 / 12.8,
+	   187 km/h gear 4, 13.8 V, CLT 92, IAT 41 C) */
+	settings()->ecu_proto = ECU_PROTO_SPEEDUINO;
+	dash_state_set_demo(false);
+	dash_state_set_protocol(ECU_PROTO_SPEEDUINO);
+	{
+		static const struct { uint32_t id; uint8_t d[8]; } spd[] = {
+			{ 0x360, { 0x19, 0x14, 0x07, 0x3A, 0x03, 0x11, 0, 0 } },
+			{ 0x361, { 0x0F, 0x89, 0x15, 0x76, 0, 0, 0, 0 } },
+			{ 0x362, { 0, 40, 0, 0, 0x00, 0xF0, 0, 0 } },
+			{ 0x368, { 0x03, 0x52, 0x03, 0x66, 0, 0, 0, 0 } },
+			{ 0x370, { 0x07, 0x4E, 0, 4, 0, 0, 0, 0 } },
+			{ 0x372, { 0, 138, 0, 0, 0x07, 0xD0, 0x03, 0xD4 } },
+			{ 0x3E0, { 0x0E, 0x42, 0x0C, 0x44, 0x0C, 0x08, 0, 0 } },
+		};
+		for (int k = 0; k < 40; k++) { /* keep the link alive while rendering */
+			for (size_t i = 0; i < sizeof(spd) / sizeof(spd[0]); i++) {
+				dash_state_on_frame(KLM_DEFAULT_BASE_ID, spd[i].id, spd[i].d, 8, dash_now_ms());
+			}
+			run(25);
+		}
+		lv_tabview_set_active(s_tabview, 0, LV_ANIM_OFF);
+		update_status_bar();
+		run(200);
+		for (size_t i = 0; i < sizeof(spd) / sizeof(spd[0]); i++) {
+			dash_state_on_frame(KLM_DEFAULT_BASE_ID, spd[i].id, spd[i].d, 8, dash_now_ms());
+		}
+		run(150);
+		save("speeduino_course.ppm");
+		lv_tabview_set_active(s_tabview, PAGE_DIAG, LV_ANIM_OFF);
+		update_status_bar();
+		lv_obj_remove_state(demo_switch, LV_STATE_CHECKED); /* as if switched off by hand */
+		for (size_t i = 0; i < sizeof(spd) / sizeof(spd[0]); i++) {
+			dash_state_on_frame(KLM_DEFAULT_BASE_ID, spd[i].id, spd[i].d, 8, dash_now_ms());
+		}
+		run(200);
+		save("speeduino_diag.ppm");
+	}
+	settings()->ecu_proto = ECU_PROTO_KLM;
+	dash_state_set_protocol(ECU_PROTO_KLM);
+	dash_state_set_demo(true);
 
 	/* relief vs flat on COURSE (same frames, same CPU): a ratio, not ESP32 milliseconds */
 	lv_tabview_set_active(s_tabview, 0, LV_ANIM_OFF);
