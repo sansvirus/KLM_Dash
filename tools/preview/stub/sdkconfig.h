@@ -1,0 +1,2 @@
+#pragma once
+#define CONFIG_KLM_BOARD_WAVESHARE_S3_LCD7 1

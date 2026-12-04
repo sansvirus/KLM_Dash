@@ -1,0 +1,95 @@
+/* Host preview: real ui.c rendered by LVGL 9.2.2 into a RAM framebuffer, saved as PPM. */
+#include <stdio.h>
+#include "ui.c"
+
+unsigned char g_nvs_blob[65536];
+size_t g_nvs_len;
+int64_t g_fake_us;
+
+static uint32_t fb[800 * 480];
+static uint32_t buf[800 * 480];
+
+static void flush(lv_display_t* d, const lv_area_t* a, uint8_t* px) {
+	const uint32_t* p = (const uint32_t*)px;
+	for (int y = a->y1; y <= a->y2; y++)
+		for (int x = a->x1; x <= a->x2; x++)
+			fb[y * 800 + x] = *p++;
+	lv_display_flush_ready(d);
+}
+
+static uint32_t tick(void) { return (uint32_t)(g_fake_us / 1000); }
+
+static void run(int ms) {
+	for (int i = 0; i < ms / 5; i++) {
+		g_fake_us += 5000;
+		lv_timer_handler();
+	}
+}
+
+static void save(const char* name) {
+	lv_obj_invalidate(lv_screen_active());
+	lv_obj_invalidate(lv_layer_top());
+	lv_refr_now(NULL);
+	FILE* f = fopen(name, "wb");
+	fprintf(f, "P6 800 480 255\n");
+	for (int i = 0; i < 800 * 480; i++) {
+		unsigned char c[3] = { (fb[i] >> 16) & 0xFF, (fb[i] >> 8) & 0xFF, fb[i] & 0xFF };
+		fwrite(c, 1, 3, f);
+	}
+	fclose(f);
+}
+
+int main(void) {
+	g_fake_us = 12345678;
+	lv_init();
+	lv_tick_set_cb(tick);
+	lv_display_t* d = lv_display_create(800, 480);
+	lv_display_set_color_format(d, LV_COLOR_FORMAT_XRGB8888);
+	lv_display_set_buffers(d, buf, NULL, sizeof(buf), LV_DISPLAY_RENDER_MODE_PARTIAL);
+	lv_display_set_flush_cb(d, flush);
+
+	settings_load(settings());
+	settings()->demo = true;
+	dash_state_init();
+	dash_state_set_demo(true);
+	ui_create();
+	run(3000);
+
+	char name[64];
+	for (int p = 0; p < USER_PAGES; p++) {
+		lv_tabview_set_active(s_tabview, p, LV_ANIM_OFF);
+		update_status_bar();
+		run(1200);
+		snprintf(name, sizeof(name), "page%d.ppm", p + 1);
+		save(name);
+	}
+	/* edit mode on MODES, then the page panel, then a renamed tab */
+	lv_tabview_set_active(s_tabview, 1, LV_ANIM_OFF);
+	enter_edit();
+	run(1200);
+	save("edit.ppm");
+	page_panel_cb(NULL);
+	run(300);
+	save("panel.ppm");
+	page_rename_cb(NULL);
+	run(300);
+	save("rename.ppm");
+	kb_close();
+	page_name_done("ALS/TC");
+	exit_edit_cb(NULL);
+	run(300);
+	/* status tile chooser on CRUISE */
+	lv_tabview_set_active(s_tabview, 4, LV_ANIM_OFF);
+	enter_edit();
+	run(500);
+	open_item_panel(0);
+	run(300);
+	save("status_panel.ppm");
+	modal_close();
+	exit_edit_cb(NULL);
+	lv_tabview_set_active(s_tabview, 1, LV_ANIM_OFF);
+	update_status_bar();
+	run(1200);
+	save("renamed.ppm");
+	return 0;
+}
