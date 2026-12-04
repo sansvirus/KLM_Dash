@@ -1,6 +1,8 @@
 set(srcs "main.c" "board_common.c" "can_link.c" "dash_state.c" "ui.c" "channels.c" "settings.c" "actions.c" "layout.c")
 
-if(CONFIG_KLM_BOARD_GUITION_JC8048W550)
+if(CONFIG_KLM_BOARD_WAVESHARE_P4_LCD7B)
+    list(APPEND srcs "board_waveshare_p4_7b.c")
+elseif(CONFIG_KLM_BOARD_GUITION_JC8048W550)
     list(APPEND srcs "board_guition_5in.c")
 else()
     list(APPEND srcs "board_waveshare_lcd7.c")
@@ -9,5 +11,5 @@ endif()
 idf_component_register(
     SRCS ${srcs}
     INCLUDE_DIRS "."
-    REQUIRES klm_protocol nvs_flash esp_lcd esp_driver_i2c esp_driver_gpio driver esp_timer
+    REQUIRES klm_protocol nvs_flash esp_lcd esp_driver_i2c esp_driver_gpio esp_driver_ledc driver esp_timer esp_hw_support
 )

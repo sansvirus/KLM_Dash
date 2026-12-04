@@ -11,6 +11,11 @@
 #define CELL_W ((BOARD_LCD_H_RES - 2 * PAD - (GRID_COLS - 1) * GRID_GAP) / GRID_COLS)
 #define CELL_H ((PAGE_H - 2 * GRID_Y - (GRID_ROWS - 1) * GRID_GAP) / GRID_ROWS)
 #define C_EDIT HEX(0x00C8FF)
+/* Cells taller than the 800x480 ones (82 px): the 1024x600 P4 screen gets 112 px, one font size up */
+#define BIG_CELLS (CELL_H >= 100)
+/* Item panel: chooser on the left takes what the 310 px settings column leaves */
+#define PANEL_RIGHT_W 310
+#define PANEL_LEFT_W (BOARD_LCD_H_RES - 20 - 28 - PANEL_RIGHT_W - 10)
 
 static int cell_px_x(int gx) { return PAD + gx * (CELL_W + GRID_GAP); }
 static int cell_px_y(int gy) { return GRID_Y + gy * (CELL_H + GRID_GAP); }
@@ -375,7 +380,8 @@ static void chooser_create(lv_obj_t* parent, int w, int h, uint8_t kind, uint16_
 		}
 	}
 	s_ch.cat = chooser_cat_of(selected);
-	const int rows = (s_ch.cat_count + 3) / 4; /* 4 category pills per 430 px row */
+	const int per_row = (w + 6) / (96 + 6); /* category pills are 96 px with 6 px gaps */
+	const int rows = (s_ch.cat_count + per_row - 1) / per_row;
 	const int cats_h = rows * 34 + (rows - 1) * 6;
 	s_ch.cats = flex_wrap(parent, w, cats_h, 6);
 	lv_obj_align(s_ch.cats, LV_ALIGN_TOP_LEFT, 0, 0);
@@ -432,8 +438,8 @@ static void item_event_cb(lv_event_t* e);
 static void build_rpm(lv_obj_t* parent, item_view_t* v, int w, int h, int gw, int gh) {
 	const lv_font_t* font = gh >= 2 ? &lv_font_montserrat_48
 		: gw >= 4 ? &lv_font_montserrat_48
-		: gw == 3 ? &lv_font_montserrat_36
-		: &lv_font_montserrat_28;
+		: gw == 3 ? (BIG_CELLS ? &lv_font_montserrat_48 : &lv_font_montserrat_36)
+		: (BIG_CELLS ? &lv_font_montserrat_36 : &lv_font_montserrat_28);
 	v->rpm_show_limit = gw >= 3;
 	v->root = box(parent, C_TILE, TILE_RADIUS);
 	lv_obj_set_size(v->root, w, h);
@@ -473,8 +479,8 @@ static void build_gear(lv_obj_t* parent, item_view_t* v, int w, int h) {
 
 static const lv_font_t* value_font(int gw, int gh) {
 	if (gh >= 2) return &lv_font_montserrat_48;
-	if (gw >= 2) return &lv_font_montserrat_36;
-	return &lv_font_montserrat_28;
+	if (gw >= 2) return BIG_CELLS ? &lv_font_montserrat_48 : &lv_font_montserrat_36;
+	return BIG_CELLS ? &lv_font_montserrat_36 : &lv_font_montserrat_28;
 }
 
 /* On/off indicator; colours and text come from update_status(). */
@@ -900,7 +906,7 @@ static void build_panel(const char* title) {
 	const bool choose = s_panel_item.type == ITEM_VALUE || s_panel_item.type == ITEM_BUTTON || s_panel_item.type == ITEM_STATUS;
 	if (choose) {
 		lv_obj_t* left = lv_obj_create(panel);
-		lv_obj_set_size(left, 430, inner_h);
+		lv_obj_set_size(left, PANEL_LEFT_W, inner_h);
 		lv_obj_align(left, LV_ALIGN_TOP_LEFT, 0, 0);
 		lv_obj_set_style_bg_opa(left, LV_OPA_TRANSP, 0);
 		lv_obj_set_style_border_width(left, 0, 0);
@@ -908,11 +914,11 @@ static void build_panel(const char* title) {
 		lv_obj_remove_flag(left, LV_OBJ_FLAG_SCROLLABLE);
 		const uint8_t kind = s_panel_item.type == ITEM_BUTTON ? CHOOSE_ACTION
 			: s_panel_item.type == ITEM_STATUS ? CHOOSE_STATUS : CHOOSE_VALUE;
-		chooser_create(left, 430, inner_h, kind, s_panel_item.id, panel_chooser_changed);
+		chooser_create(left, PANEL_LEFT_W, inner_h, kind, s_panel_item.id, panel_chooser_changed);
 	}
 
 	lv_obj_t* right = lv_obj_create(panel);
-	lv_obj_set_size(right, 310, inner_h);
+	lv_obj_set_size(right, PANEL_RIGHT_W, inner_h);
 	lv_obj_align(right, LV_ALIGN_TOP_RIGHT, 0, 0);
 	lv_obj_set_style_bg_opa(right, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(right, 0, 0);
@@ -1087,7 +1093,7 @@ static void create_button_bar(lv_obj_t* scr) {
 	lv_obj_set_flex_flow(bar, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(bar, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	for (int i = 0; i < BAR_SLOTS; i++) {
-		action_btn_create(&s_bar[i], bar, 124, 54, false);
+		action_btn_create(&s_bar[i], bar, CELL_W, 54, false); /* one grid column wide */
 		action_btn_bind(&s_bar[i], settings()->bar[i], settings()->bar_label[i]);
 		lv_obj_add_event_cb(s_bar[i].obj, bar_edit_cb, LV_EVENT_CLICKED, (void*)(uintptr_t)i);
 	}

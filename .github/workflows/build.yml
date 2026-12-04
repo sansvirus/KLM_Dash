@@ -19,20 +19,49 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        board: [waveshare, guition]
+        include:
+          - board: waveshare
+            target: esp32s3
+            idf: v5.3.2
+            overlays: sdkconfig.board.waveshare
+            expect: CONFIG_KLM_BOARD_WAVESHARE_S3_LCD7=y CONFIG_SPIRAM_MODE_OCT=y CONFIG_ESP32S3_DATA_CACHE_64KB=y CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
+          - board: guition
+            target: esp32s3
+            idf: v5.3.2
+            overlays: sdkconfig.board.guition
+            expect: CONFIG_KLM_BOARD_GUITION_JC8048W550=y CONFIG_SPIRAM_MODE_OCT=y CONFIG_ESP32S3_DATA_CACHE_64KB=y CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
+          # Waveshare ESP32-P4-WIFI6-Touch-LCD-7B: Waveshare's examples and BSP require ESP-IDF >= 5.5.5
+          - board: waveshare_p4
+            target: esp32p4
+            idf: v5.5.5
+            overlays: sdkconfig.board.waveshare_p4
+            expect: CONFIG_KLM_BOARD_WAVESHARE_P4_LCD7B=y CONFIG_ESP32P4_REV_MIN_300=y CONFIG_SPIRAM_SPEED_200M=y CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
+          - board: waveshare_p4_rev1
+            target: esp32p4
+            idf: v5.5.5
+            overlays: sdkconfig.board.waveshare_p4_rev1
+            expect: CONFIG_KLM_BOARD_WAVESHARE_P4_LCD7B=y CONFIG_ESP32P4_REV_MIN_100=y CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y CONFIG_SPIRAM_SPEED_200M=y
     steps:
       - uses: actions/checkout@v4
       - name: ESP-IDF build (${{ matrix.board }})
         uses: espressif/esp-idf-ci-action@v1
         with:
-          esp_idf_version: v5.3.2
-          target: esp32s3
+          esp_idf_version: ${{ matrix.idf }}
+          target: ${{ matrix.target }}
           path: .
           command: >-
             idf.py -B build_${{ matrix.board }}
             -D SDKCONFIG=build_${{ matrix.board }}/sdkconfig
-            -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.board.${{ matrix.board }}"
+            -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;${{ matrix.overlays }}"
             build
+      # The chip-specific defaults (sdkconfig.defaults.<target>) must really be applied
+      - name: Check resolved sdkconfig
+        run: |
+          grep -qx 'CONFIG_IDF_TARGET="${{ matrix.target }}"' build_${{ matrix.board }}/sdkconfig || { echo "wrong target"; exit 1; }
+          for opt in ${{ matrix.expect }}; do
+            grep -qx "$opt" build_${{ matrix.board }}/sdkconfig || { echo "missing $opt"; exit 1; }
+            echo "ok $opt"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: klm-dash-${{ matrix.board }}
@@ -42,3 +71,4 @@ jobs:
             build_${{ matrix.board }}/bootloader/bootloader.bin
             build_${{ matrix.board }}/partition_table/partition-table.bin
             build_${{ matrix.board }}/flasher_args.json
+            build_${{ matrix.board }}/sdkconfig

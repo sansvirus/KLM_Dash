@@ -1,10 +1,11 @@
 # KLM Dash
 
-Firmware du tableau de bord KL Motorsport pour ECU epicEFI. Deux cartes sont supportées, choisies à la compilation (`menuconfig` → KLM Dash → Display board) :
+Firmware du tableau de bord KL Motorsport pour ECU epicEFI. Trois cartes sont supportées, choisies à la compilation (`menuconfig` → KLM Dash → Display board) :
 
 | Carte | Écran | CAN | Fichier de config |
 |---|---|---|---|
 | **Waveshare ESP32-S3-Touch-LCD-7** | 7", 800×480, tactile | Transceiver TJA1051 intégré (GPIO19/20) | `sdkconfig.board.waveshare` |
+| **Waveshare ESP32-P4-WIFI6-Touch-LCD-7B** | 7", 1024×600 MIPI-DSI 60 Hz, tactile | Transceiver TJA1051 intégré, connecteur CAN PH2.0 (GPIO22 TX / GPIO21 RX) | `sdkconfig.board.waveshare_p4` (puce rev 3.x) ou `sdkconfig.board.waveshare_p4_rev1` (puce rev 1.3) |
 | **Guition JC8048W550** | 5", 800×480, tactile | **Transceiver externe 3,3 V** (SN65HVD230 ou équivalent) sur le connecteur P4 : broche 3 = GPIO17 (TX vers CTX), broche 4 = GPIO18 (RX vers CRX) | `sdkconfig.board.guition` |
 
 Protocole CAN : « KLM Dash » v1.0, défini dans le fork `sansvirus/epicefi_fw`, branche `feature/klm-dash-can`, fichiers `firmware/controllers/can/klm_dash.md` et `klm_dash.dbc`.
@@ -18,6 +19,7 @@ Protocole CAN : « KLM Dash » v1.0, défini dans le fork `sansvirus/epicefi_fw`
 | `main/board_common.c` | Écran RGB et tactile GT911, communs aux deux cartes |
 | `main/board_waveshare_lcd7.c` | Waveshare : expandeur CH422G (rétroéclairage, resets, sélection USB/CAN) |
 | `main/board_guition_5in.c` | Guition : rétroéclairage GPIO2, tactile sur GPIO19/20 |
+| `main/board_waveshare_p4_7b.c` | Waveshare P4 7B : écran EK79007 en MIPI-DSI, tactile GT911, rétroéclairage PWM GPIO32 (repris du BSP Waveshare 3.0.2) |
 | `main/can_link.c` | TWAI à 500 kbit/s, réception, trame de commande à 20 Hz, récupération après bus-off |
 | `main/dash_state.c` | État partagé entre la tâche CAN et l'interface (mutex) |
 | `main/ui.c` | Interface LVGL 9 : 5 pages-grilles personnalisables, page DIAG et barre de boutons |
@@ -26,7 +28,9 @@ Protocole CAN : « KLM Dash » v1.0, défini dans le fork `sansvirus/epicefi_fw`
 
 ## Build
 
-La CI GitHub Actions (`.github/workflows/build.yml`) lance les tests du protocole, puis compile les deux cartes avec ESP-IDF v5.3.2. Les binaires sont publiés en artefacts `klm-dash-waveshare` et `klm-dash-guition`.
+La CI GitHub Actions (`.github/workflows/build.yml`) lance les tests du protocole, puis compile les cartes ESP32-S3 avec ESP-IDF v5.3.2 et la carte ESP32-P4 avec ESP-IDF v5.5.5 (version demandée par Waveshare), en deux variantes selon la révision de la puce. Elle vérifie aussi que la configuration propre à chaque puce est bien appliquée. Artefacts : `klm-dash-waveshare`, `klm-dash-guition`, `klm-dash-waveshare_p4`, `klm-dash-waveshare_p4_rev1`.
+
+Configuration : `sdkconfig.defaults` (commun) + `sdkconfig.defaults.esp32s3` ou `.esp32p4` (chargé automatiquement selon la puce) + `sdkconfig.board.*` (la carte).
 
 En local :
 
@@ -34,11 +38,16 @@ En local :
 make -C test                       # tests du protocole
 idf.py -B build_waveshare -D SDKCONFIG=build_waveshare/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.board.waveshare" build
 idf.py -B build_guition   -D SDKCONFIG=build_guition/sdkconfig   -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.board.guition" build
+# ESP32-P4 (ESP-IDF 5.5.5) :
+IDF_TARGET=esp32p4 idf.py -B build_p4 -D SDKCONFIG=build_p4/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.board.waveshare_p4" build
 ```
+Les cartes S3 se compilent avec `IDF_TARGET=esp32s3` (ou `idf.py set-target esp32s3`) : la cible n'est plus écrite dans `sdkconfig.defaults`.
 
 ## Flash
 
 Guition : port USB de la carte (pont CH340 sur UART0).
+
+Waveshare P4 7B : port USB-C « USB TO UART ». Avant de flasher, vérifier la révision de la puce : `esptool.py --chip esp32p4 -p PORT chip_id` (ou la ligne `chip revision` au démarrage). v3.x → artefact `klm-dash-waveshare_p4`, v1.x → `klm-dash-waveshare_p4_rev1`. Les deux images ne sont pas interchangeables : la mauvaise ne démarre pas (sans rien abîmer).
 
 Waveshare : le CAN et l'USB natif de l'ESP32-S3 partagent GPIO19/20. Au démarrage, le firmware passe la sortie EXIO5 du CH422G en mode CAN : l'USB natif n'est alors plus utilisable. Pour flasher, passer donc par le port USB-UART de la carte (UART0). Si la carte ne répond pas, maintenir BOOT pendant un reset.
 
@@ -86,6 +95,8 @@ Le contour de chaque bouton indique l'état côté ECU :
 - gris : bouton inactif.
 
 ## Points à valider sur la carte
+
+Waveshare P4 7B : compilé en CI, pas encore testé sur la carte. Tout vient du BSP officiel Waveshare 3.0.2 et de leur exemple TWAI : contrôleur EK79007, 2 voies DSI à 1 Gbit/s, alimentation DPHY par LDO 3 à 2,5 V, reset écran GPIO33, rétroéclairage GPIO32 (PWM inversé), tactile GT911 en 0x5D ou 0x14 sur SDA 7 / SCL 8 avec axes X et Y inversés, CAN TX GPIO22 / RX GPIO21.
 
 Guition : brochage et timings repris de la discussion Arduino_GFX n°532 et du fichier ESPHome `guition-esp32-jc8048w550.yaml`, concordants ; non vérifiés sur la carte. Le connecteur P4 pour le CAN vient d'un tableau de brochage publié sur le forum ESP32.
 

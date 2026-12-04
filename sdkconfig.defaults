@@ -1,24 +1,9 @@
-# Waveshare ESP32-S3-Touch-LCD-7: ESP32-S3-WROOM-1-N16R8 (16 MB flash, 8 MB octal PSRAM)
-CONFIG_IDF_TARGET="esp32s3"
-CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+# Common to every board. Chip-specific settings: sdkconfig.defaults.esp32s3 / .esp32p4
+# (ESP-IDF loads <file>.<target> right after each defaults file). Board: sdkconfig.board.*
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
-CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
 CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
 
-CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
-CONFIG_SPIRAM=y
-CONFIG_SPIRAM_MODE_OCT=y
-CONFIG_SPIRAM_SPEED_80M=y
-CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
-CONFIG_SPIRAM_RODATA=y
-
-# RGB panel: keep the frame buffers in PSRAM fed through bounce buffers in SRAM
-# CONFIG_LCD_RGB_ISR_IRAM_SAFE must stay off: esp_lvgl_port registers a bounce-buffer callback
-# that is not in IRAM, and with this option the RGB driver rejects it (ESP_ERR_INVALID_ARG,
-# boot loop seen on the Guition JC8048W550, 2026-12-01).
-CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
-
-# Console on UART0 (USB-UART bridge); native USB GPIO19/20 are handed to the CAN transceiver
+# Console on UART0 (USB-UART bridge; on the S3 boards native USB GPIO19/20 go to CAN)
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 
 # LVGL
@@ -35,10 +20,6 @@ CONFIG_LV_THEME_DEFAULT_DARK=y
 # ---- Performance (UI was sluggish with the default debug build, 2026-12-01) ----
 # -O2 instead of the default -Og debug optimisation
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
-# Bigger caches: the frame buffers live in PSRAM, rendering is memory bound
-CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
-CONFIG_ESP32S3_DATA_CACHE_64KB=y
-CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
 # LVGL: faster refresh, and an FPS / CPU overlay to measure (bottom right)
 CONFIG_LV_DEF_REFR_PERIOD=20
 CONFIG_LV_USE_SYSMON=y

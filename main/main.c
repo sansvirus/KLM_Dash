@@ -1,5 +1,5 @@
 /*
- * KLM Dash firmware, Waveshare ESP32-S3-Touch-LCD-7.
+ * KLM Dash firmware: Waveshare ESP32-S3-Touch-LCD-7, Guition JC8048W550, Waveshare ESP32-P4-WIFI6-Touch-LCD-7B.
  * Talks the KL Motorsport dash CAN protocol to an epicEFI ECU (klm_dash.md in sansvirus/epicefi_fw).
  */
 
@@ -46,6 +46,15 @@ static lv_display_t* start_lvgl(const board_t* board) {
 			.direct_mode = true,
 		},
 	};
+#if CONFIG_KLM_BOARD_WAVESHARE_P4_LCD7B
+	/* MIPI-DSI: LVGL draws straight into the panel's two frame buffers, swapped on vsync */
+	const lvgl_port_display_dsi_cfg_t dsi_cfg = {
+		.flags = {
+			.avoid_tearing = true,
+		},
+	};
+	lv_display_t* disp = lvgl_port_add_disp_dsi(&disp_cfg, &dsi_cfg);
+#else
 	const lvgl_port_display_rgb_cfg_t rgb_cfg = {
 		.flags = {
 			.bb_mode = true,
@@ -53,6 +62,7 @@ static lv_display_t* start_lvgl(const board_t* board) {
 		},
 	};
 	lv_display_t* disp = lvgl_port_add_disp_rgb(&disp_cfg, &rgb_cfg);
+#endif
 
 	if (board->touch) {
 		const lvgl_port_touch_cfg_t touch_cfg = {

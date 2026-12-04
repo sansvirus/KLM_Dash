@@ -344,7 +344,7 @@ static const char* page_name(int i) {
  * alerts that matter while driving on the right. LAUNCH / ALS state lives on their own buttons
  * in the bottom bar (ring colour), so it is not repeated here.
  */
-#define TAB_W 88
+#define TAB_W (BOARD_LCD_H_RES >= 1024 ? 104 : 88) /* wider tabs on the 1024 px P4 screen */
 #define TAB_H 46
 #define TAB_ACTIVE_BG HEX(0x185FA5)
 
