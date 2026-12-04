@@ -474,7 +474,11 @@ static void rebuild_course(void) {
 			lv_obj_set_style_outline_pad(v->root, 1, 0);
 		}
 	}
+	/* fresh tiles show "--" until the next refresh: fill them now */
+	update_course(true);
 }
+
+static void update_course(bool slow);
 
 static void rebuild_async(void* p) {
 	(void)p;
@@ -793,13 +797,17 @@ static void build_panel(const char* title) {
 	lv_obj_set_width(s_panel_name, 300);
 	lv_label_set_long_mode(s_panel_name, LV_LABEL_LONG_DOT);
 
-	lv_obj_t* tr = row(right, 300, 46, 6);
-	lv_obj_set_flex_flow(tr, LV_FLEX_FLOW_ROW);
-	lv_obj_set_flex_align(tr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	s_panel_text = label(tr, &lv_font_montserrat_16, C_TEXT, "");
-	lv_obj_set_width(s_panel_text, 180);
-	lv_label_set_long_mode(s_panel_text, LV_LABEL_LONG_DOT);
-	lv_obj_add_event_cb(pill_button(tr, "Texte", 110, 42, HEX(0x042C53)), panel_text_cb, LV_EVENT_CLICKED, NULL);
+	/* the rev counter and the gear tile have no title to replace */
+	s_panel_text = NULL;
+	if (choose) {
+		lv_obj_t* tr = row(right, 300, 46, 6);
+		lv_obj_set_flex_flow(tr, LV_FLEX_FLOW_ROW);
+		lv_obj_set_flex_align(tr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+		s_panel_text = label(tr, &lv_font_montserrat_16, C_TEXT, "");
+		lv_obj_set_width(s_panel_text, 180);
+		lv_label_set_long_mode(s_panel_text, LV_LABEL_LONG_DOT);
+		lv_obj_add_event_cb(pill_button(tr, "Texte", 110, 42, HEX(0x042C53)), panel_text_cb, LV_EVENT_CLICKED, NULL);
+	}
 
 	if (s_panel_index >= 0) {
 		lv_obj_t* rw = small_row(right, "Largeur");
@@ -1069,8 +1077,6 @@ static void create_edit_bar(lv_obj_t* scr) {
 	lv_obj_add_event_cb(pill_button(s_edit_bar, "+ RPM", 88, 44, C_PILL), add_rpm_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_add_event_cb(pill_button(s_edit_bar, "+ Rapport", 108, 44, C_PILL), add_gear_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_add_event_cb(pill_button(s_edit_bar, "Defaut", 88, 44, C_PILL), layout_reset_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_t* hint = label(s_edit_bar, &lv_font_montserrat_14, C_DIM, "Glisser : deplacer\nToucher : regler");
-	lv_obj_set_width(hint, 110);
 	lv_obj_add_event_cb(pill_button(s_edit_bar, "Fini", 88, 44, HEX(0x0F6E56)), exit_edit_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_add_flag(s_edit_bar, LV_OBJ_FLAG_HIDDEN);
 }

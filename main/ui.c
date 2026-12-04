@@ -524,6 +524,32 @@ static void demo_cb(lv_event_t* e) {
 	settings_save(settings());
 }
 
+static bool s_fps_shown;
+
+/*
+ * The LVGL perf monitor is a label on the system layer, created once with the display.
+ * lv_sysmon_show_performance() would create a second one (and a second timer), so toggle the
+ * existing label's visibility instead.
+ */
+static void fps_set_visible(bool on) {
+	lv_obj_t* sys = lv_layer_sys();
+	const uint32_t n = lv_obj_get_child_count(sys);
+	for (uint32_t i = 0; i < n; i++) {
+		lv_obj_t* c = lv_obj_get_child(sys, (int32_t)i);
+		if (on) {
+			lv_obj_remove_flag(c, LV_OBJ_FLAG_HIDDEN);
+		} else {
+			lv_obj_add_flag(c, LV_OBJ_FLAG_HIDDEN);
+		}
+	}
+}
+
+static void fps_cb(lv_event_t* e) {
+	s_fps_shown = !s_fps_shown;
+	fps_set_visible(s_fps_shown);
+	lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), s_fps_shown ? "Cacher FPS" : "Afficher FPS");
+}
+
 static void edit_course_cb(lv_event_t* e) {
 	(void)e;
 	enter_edit();
@@ -556,6 +582,8 @@ static void create_diag(lv_obj_t* page) {
 	label(side, &lv_font_montserrat_14, C_DIM, "Ou appui long sur une tuile\nde la page COURSE");
 	lv_obj_t* edit = pill_button(side, "Modifier COURSE", 230, 52, HEX(0x042C53));
 	lv_obj_add_event_cb(edit, edit_course_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_t* fps = pill_button(side, "Afficher FPS", 230, 52, C_PILL);
+	lv_obj_add_event_cb(fps, fps_cb, LV_EVENT_CLICKED, NULL);
 }
 
 static const char* on_off(bool b) {
@@ -609,7 +637,15 @@ static void refresh_cb(lv_timer_t* t) {
 	const uint32_t page = lv_tabview_get_tab_active(s_tabview);
 
 	if (page == PAGE_COURSE) {
-		update_course(slow);
+		/*
+		 * Edit mode: values refresh once a second and the rev bar stands still, so dragging
+		 * gets the CPU (13 FPS with live values, measured 2026-12-04).
+		 */
+		if (!s_editing) {
+			update_course(slow);
+		} else if (s_tick % 40 == 0) {
+			update_course(true);
+		}
 	}
 	if (!slow) {
 		return;
@@ -666,4 +702,7 @@ void ui_create(void) {
 
 	/* 40 Hz: the panel itself tops out near 39 Hz (16 MHz pixel clock, 820 x 500 total). */
 	lv_timer_create(refresh_cb, 25, NULL);
+
+	/* hidden by default: it sat on the 6th bottom-bar button. DIAG > Afficher FPS. */
+	fps_set_visible(false);
 }
