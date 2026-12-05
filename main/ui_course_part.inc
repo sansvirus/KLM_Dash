@@ -408,11 +408,16 @@ static void chooser_create(lv_obj_t* parent, int w, int h, uint8_t kind, uint16_
  * needle is an lv_line child, so a move only redraws its own box.
  */
 typedef struct {
-	lv_obj_t* disc;        /* black circle; its draw event paints the dial */
+	lv_obj_t* disc;        /* black circle */
+	lv_obj_t* canvas;      /* the still part of the dial, painted once (gauge_bake) */
+	lv_draw_buf_t* buf;
+	const char* unit;      /* DIAL: unit painted under the value */
+	const lv_font_t* value_font;
 	lv_obj_t* needle;
 	lv_point_precise_t pts[2];
 	lv_obj_t *value, *title;
 	lv_obj_t* gear_box;    /* TACH */
+	lv_obj_t* ring;        /* red ring shown while flashing (shift light, dial alarm) */
 	lv_obj_t* dots[10];    /* TACH: shift lights above the dial, if there is room */
 	int ndots;
 	lv_obj_t* rpm_text;    /* TACH: digital rpm under the dial, if there is room */
@@ -511,12 +516,22 @@ static void gauge_zone(lv_layer_t* layer, const gauge_t* g, float cx, float cy, 
 	lv_draw_arc(layer, &ad);
 }
 
-static void gauge_draw_cb(lv_event_t* e) {
-	const gauge_t* g = lv_event_get_user_data(e);
-	lv_layer_t* layer = lv_event_get_layer(e);
-	lv_area_t a;
-	lv_obj_get_coords(g->disc, &a);
-	const float cx = (float)(a.x1 + a.x2 + 1) / 2.0f, cy = (float)(a.y1 + a.y2 + 1) / 2.0f;
+static void paint_text(lv_layer_t* layer, const lv_font_t* font, lv_color_t color, const char* text, float x, float y) {
+	lv_draw_label_dsc_t td;
+	lv_draw_label_dsc_init(&td);
+	td.font = font;
+	td.color = color;
+	td.align = LV_TEXT_ALIGN_CENTER;
+	td.text = text;
+	td.text_local = 1;
+	lv_point_t sz;
+	lv_text_get_size(&sz, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+	lv_area_t ta = { (int32_t)x - sz.x / 2 - 1, (int32_t)y - sz.y / 2, (int32_t)x + sz.x / 2 + 1, (int32_t)y + sz.y / 2 };
+	lv_draw_label(layer, &td, &ta);
+}
+
+/* The still part of a dial: halo, red zones, ticks, numbers and fixed texts, around (cx, cy). */
+static void gauge_paint(lv_layer_t* layer, const gauge_t* g, float cx, float cy) {
 	const float R = (float)g->r;
 
 	const lv_image_dsc_t* ring = ring_get(2 * g->r);
@@ -568,7 +583,66 @@ static void gauge_draw_cb(lv_event_t* e) {
 			lv_area_t ta = { (int32_t)x - 30, (int32_t)y - fh / 2, (int32_t)x + 30, (int32_t)y + fh / 2 };
 			lv_draw_label(layer, &td, &ta);
 		}
+		/* white rim and the gear box frame */
+		lv_draw_arc_dsc_t rim;
+		lv_draw_arc_dsc_init(&rim);
+		rim.center.x = (int32_t)cx;
+		rim.center.y = (int32_t)cy;
+		rim.radius = (uint16_t)g->r;
+		rim.width = 3;
+		rim.start_angle = 0;
+		rim.end_angle = 360;
+		rim.color = HEX(0xFFFFFF);
+		lv_draw_arc(layer, &rim);
+		lv_draw_rect_dsc_t gb;
+		lv_draw_rect_dsc_init(&gb);
+		gb.bg_color = HEX(0x000000);
+		gb.radius = 8;
+		gb.border_width = 2;
+		gb.border_color = HEX(0x3A3A3A);
+		const float gs = R * 0.40f, gx = cx + R * 0.40f, gy = cy + R * 0.58f;
+		lv_area_t ga = { (int32_t)(gx - gs / 2), (int32_t)(gy - gs / 2), (int32_t)(gx + gs / 2) - 1, (int32_t)(gy + gs / 2) - 1 };
+		lv_draw_rect(layer, &gb, &ga);
+		/* fixed texts: the epicEFI name, km/h under the speed, RPM x1000 */
+		paint_text(layer, R >= 150 ? &font_racing_40 : &font_racing_28, C_TEXT, "epicEFI", cx, cy - R * 0.46f);
+		const int32_t vh = lv_font_get_line_height(g->value_font);
+		paint_text(layer, &font_sharetech_16, C_DARK_TITLE, "km/h", cx, cy - R * 0.04f + (float)vh / 2.0f + 4.0f);
+		paint_text(layer, &font_sharetech_16, C_DARK_TITLE, "RPM\nx1000", cx + R * 0.56f, cy + R * 0.22f);
+	} else if (g->unit && g->unit[0]) {
+		const int32_t vh = lv_font_get_line_height(g->value_font);
+		paint_text(layer, &font_sharetech_16, C_DARK_TITLE, g->unit, cx, cy - R * 0.04f + (float)vh / 2.0f + 4.0f);
 	}
+}
+
+static void gauge_buf_free_cb(lv_event_t* e) {
+	lv_draw_buf_t* buf = lv_event_get_user_data(e);
+	if (buf) {
+		lv_draw_buf_destroy(buf);
+	}
+}
+
+/*
+ * Paints the still part once into an RGB565 image: a needle move then redraws its box as a plain
+ * image copy plus the needle, instead of blending the halo and drawing ticks and text again
+ * (the gauges page ran at about 10 frames/s on the 5" S3, video 2026-12-05). Without memory for
+ * the image the dial is not drawn (black disc, needle and value still work).
+ */
+static void gauge_bake(gauge_t* g) {
+	const int d = 2 * g->r;
+	if (!g->buf) {
+		g->buf = lv_draw_buf_create((uint32_t)d, (uint32_t)d, LV_COLOR_FORMAT_RGB565, 0);
+		if (!g->buf) {
+			return;
+		}
+		lv_obj_add_event_cb(g->disc, gauge_buf_free_cb, LV_EVENT_DELETE, g->buf);
+		lv_canvas_set_draw_buf(g->canvas, g->buf);
+	}
+	lv_canvas_fill_bg(g->canvas, C_BG, LV_OPA_COVER);
+	lv_layer_t layer;
+	lv_canvas_init_layer(g->canvas, &layer);
+	gauge_paint(&layer, g, (float)g->r, (float)g->r);
+	lv_canvas_finish_layer(g->canvas, &layer);
+	lv_obj_invalidate(g->canvas);
 }
 
 /* Needle on the outer ring, from 45 % (TACH) / 56 % (DIAL) of the radius to the ticks: the hub stays readable. */
@@ -579,11 +653,29 @@ static void gauge_needle(gauge_t* g, float v) {
 		return; /* under half a degree: not worth a redraw */
 	}
 	g->needle_deci = deci;
-	/* line points are relative to the disc's content box, inside its border */
-	const float c = (float)g->r - (float)lv_obj_get_style_border_width(g->disc, 0);
-	polar(c, c, c * (g->tach ? 0.45f : 0.56f), deg, &g->pts[0].x, &g->pts[0].y);
-	polar(c, c, c * 0.93f, deg, &g->pts[1].x, &g->pts[1].y);
+	const float c = (float)g->r; /* the disc has no border (the rim is an outline) */
+	lv_value_precise_t x0, y0, x1, y1;
+	polar(c, c, c * (g->tach ? 0.45f : 0.56f), deg, &x0, &y0);
+	polar(c, c, c * 0.93f, deg, &x1, &y1);
+	/* the line object only covers the needle: moving it redraws the old and new boxes, not the disc */
+	const int32_t m = 4; /* half the line width and the rounded ends */
+	const int32_t bx = (int32_t)(x0 < x1 ? x0 : x1) - m, by = (int32_t)(y0 < y1 ? y0 : y1) - m;
+	const int32_t bw = (int32_t)(x0 < x1 ? x1 - x0 : x0 - x1) + 2 * m + 1, bh = (int32_t)(y0 < y1 ? y1 - y0 : y0 - y1) + 2 * m + 1;
+	g->pts[0].x = x0 - bx;
+	g->pts[0].y = y0 - by;
+	g->pts[1].x = x1 - bx;
+	g->pts[1].y = y1 - by;
+	lv_obj_set_pos(g->needle, bx, by);
+	lv_obj_set_size(g->needle, bw, bh);
 	lv_line_set_points(g->needle, g->pts, 2);
+}
+
+static void flash_ring(gauge_t* g, bool on) {
+	if ((g->border_cache != 0) != on) {
+		g->border_cache = on;
+		if (on) lv_obj_remove_flag(g->ring, LV_OBJ_FLAG_HIDDEN);
+		else lv_obj_add_flag(g->ring, LV_OBJ_FLAG_HIDDEN);
+	}
 }
 
 static lv_obj_t* gauge_disc(lv_obj_t* parent, gauge_t* g, int d) {
@@ -591,13 +683,29 @@ static lv_obj_t* gauge_disc(lv_obj_t* parent, gauge_t* g, int d) {
 	g->disc = box(parent, C_BG, LV_RADIUS_CIRCLE);
 	lv_obj_set_size(g->disc, 2 * g->r, 2 * g->r);
 	lv_obj_set_style_pad_all(g->disc, 0, 0);
-	lv_obj_add_event_cb(g->disc, gauge_draw_cb, LV_EVENT_DRAW_MAIN_END, g);
+	lv_obj_set_style_border_width(g->disc, 0, 0);
+	/* the image covers the whole square (black corners on the black page): no circle to fill */
+	lv_obj_set_style_bg_opa(g->disc, LV_OPA_TRANSP, 0);
+
+	g->canvas = lv_canvas_create(g->disc);
+	lv_obj_set_pos(g->canvas, 0, 0);
+	lv_obj_remove_flag(g->canvas, LV_OBJ_FLAG_CLICKABLE);
 	g->needle = lv_line_create(g->disc);
 	lv_obj_set_pos(g->needle, 0, 0);
 	lv_obj_set_size(g->needle, 2 * g->r, 2 * g->r);
 	lv_obj_set_style_line_color(g->needle, HEX(0xFFFFFF), 0);
 	lv_obj_set_style_line_width(g->needle, g->tach ? 5 : 3, 0);
 	lv_obj_set_style_line_rounded(g->needle, true, 0);
+	/* red ring while flashing, above the image and the needle; hidden the rest of the time, so a
+	   needle move does not redraw an anti-aliased circle */
+	g->ring = box(g->disc, C_BG, LV_RADIUS_CIRCLE);
+	lv_obj_set_style_bg_opa(g->ring, LV_OPA_TRANSP, 0);
+	lv_obj_set_size(g->ring, 2 * g->r, 2 * g->r);
+	lv_obj_set_pos(g->ring, 0, 0);
+	lv_obj_set_style_border_width(g->ring, g->tach ? 4 : 3, 0);
+	lv_obj_set_style_border_color(g->ring, C_RPM_SHIFT, 0);
+	lv_obj_remove_flag(g->ring, LV_OBJ_FLAG_CLICKABLE);
+	lv_obj_add_flag(g->ring, LV_OBJ_FLAG_HIDDEN);
 	g->needle_deci = -32768;
 	g->value_cache = g->border_cache = g->dot_cache = 0;
 	g->dot_lit = -1;
@@ -796,12 +904,9 @@ static void build_dial(lv_obj_t* parent, item_view_t* v, const layout_item_t* it
 	const lv_font_t* vf = R >= 72 ? &font_sharetech_40 : R >= 52 ? &font_sharetech_30 : &font_sharetech_22;
 	g->value = label(disc, vf, C_TEXT, "--");
 	lv_obj_align(g->value, LV_ALIGN_CENTER, 0, -(int32_t)(R * 0.04f));
-	/* unit under the value, title alone in the gap at the bottom (one line, cut with dots) */
-	const char* unit = strcmp(c->unit, "C") == 0 ? "\xC2\xB0" "C" : c->unit;
-	if (unit[0]) {
-		lv_obj_t* u = label(disc, &font_sharetech_16, C_DARK_TITLE, unit);
-		lv_obj_align_to(u, g->value, LV_ALIGN_OUT_BOTTOM_MID, 0, -2);
-	}
+	/* unit under the value (painted with the dial), title alone in the gap at the bottom */
+	g->unit = strcmp(c->unit, "C") == 0 ? "\xC2\xB0" "C" : c->unit;
+	g->value_font = vf;
 	g->title = label(below ? v->root : disc, tf, C_DARK_TITLE, it->label[0] ? it->label : c->name);
 	lv_obj_set_size(g->title, below ? w : (int32_t)(R * 1.0f), th);
 	lv_obj_set_style_text_align(g->title, LV_TEXT_ALIGN_CENTER, 0);
@@ -811,8 +916,7 @@ static void build_dial(lv_obj_t* parent, item_view_t* v, const layout_item_t* it
 	} else {
 		lv_obj_align(g->title, LV_ALIGN_CENTER, 0, (int32_t)(R * 0.70f));
 	}
-	lv_obj_set_style_border_width(disc, 2, 0);
-	lv_obj_set_style_border_color(disc, C_BG, 0);
+	gauge_bake(g);
 }
 
 static void update_dial(item_view_t* v, bool slow) {
@@ -830,7 +934,7 @@ static void update_dial(item_view_t* v, bool slow) {
 	const bool alarm = tile_alarm(&probe, vb);
 	set_fg(g->value, &g->value_cache, alarm ? (FLASH_SLOW ? HEX(0xFF3B30) : C_TEXT)
 		: (isnan(val) || !s_snap.ecu_link_ok ? C_SUBTLE : C_TEXT));
-	set_border(g->disc, &g->border_cache, alarm && FLASH_SLOW ? C_ALARM_BORDER : C_BG);
+	flash_ring(g, alarm && FLASH_SLOW);
 }
 
 static void tach_range(gauge_t* g, float limit) {
@@ -846,7 +950,9 @@ static void tach_range(gauge_t* g, float limit) {
 	g->hi = (float)k;
 	g->zone_hi = (float)lim / 1000.0f;
 	g->needle_deci = -32768;
-	lv_obj_invalidate(g->disc);
+	if (g->canvas && g->value_font) {
+		gauge_bake(g); /* new scale: repaint the numbers and the red zone */
+	}
 }
 
 static void build_tach(lv_obj_t* parent, item_view_t* v, int w, int h) {
@@ -861,26 +967,17 @@ static void build_tach(lv_obj_t* parent, item_view_t* v, int w, int h) {
 	lv_obj_set_style_bg_opa(v->root, LV_OPA_TRANSP, 0);
 	const int d = (w < h ? w : h) - 2;
 	lv_obj_t* disc = gauge_disc(v->root, g, d);
-	lv_obj_set_style_border_width(disc, 3, 0);
-	lv_obj_set_style_border_color(disc, HEX(0xFFFFFF), 0);
 	const int spare = h - d; /* tall tiles: shift lights above, digital rpm below */
 	const int top = spare >= 70 ? 34 : 0;
 	lv_obj_align(disc, LV_ALIGN_TOP_MID, 0, top + (spare - top - (spare >= 70 ? 34 : 0)) / 2);
 	const int R = g->r;
-	g->value = label(disc, R >= 150 ? &font_sharetech_80 : &font_sharetech_56, C_TEXT, "--");
+	/* the epicEFI name, km/h and RPM x1000 are painted with the dial (gauge_paint) */
+	g->value_font = R >= 150 ? &font_sharetech_80 : &font_sharetech_56;
+	g->value = label(disc, g->value_font, C_TEXT, "--");
 	lv_obj_align(g->value, LV_ALIGN_CENTER, 0, -(int32_t)(R * 0.04f));
-	/* the epicEFI name on the face, as on the original dash */
-	lv_obj_t* brand = label(disc, R >= 150 ? &font_racing_40 : &font_racing_28, C_TEXT, "epicEFI");
-	lv_obj_align(brand, LV_ALIGN_CENTER, 0, -(int32_t)(R * 0.46f));
-	lv_obj_t* kmh = label(disc, &font_sharetech_16, C_DARK_TITLE, "km/h");
-	lv_obj_align_to(kmh, g->value, LV_ALIGN_OUT_BOTTOM_MID, 0, -4);
-	lv_obj_t* x1000 = label(disc, &font_sharetech_16, C_DARK_TITLE, "RPM\nx1000");
-	lv_obj_set_style_text_align(x1000, LV_TEXT_ALIGN_LEFT, 0);
-	lv_obj_align(x1000, LV_ALIGN_CENTER, (int32_t)(R * 0.50f), (int32_t)(R * 0.22f));
-	g->gear_box = box(disc, HEX(0x000000), 8);
+	g->gear_box = box(disc, HEX(0x000000), 8); /* frame painted with the dial: only holds the digit */
+	lv_obj_set_style_bg_opa(g->gear_box, LV_OPA_TRANSP, 0);
 	lv_obj_set_size(g->gear_box, (int32_t)(R * 0.40f), (int32_t)(R * 0.40f));
-	lv_obj_set_style_border_width(g->gear_box, 2, 0);
-	lv_obj_set_style_border_color(g->gear_box, HEX(0x3A3A3A), 0);
 	lv_obj_align(g->gear_box, LV_ALIGN_CENTER, (int32_t)(R * 0.40f), (int32_t)(R * 0.58f));
 	v->gear = label(g->gear_box, R >= 150 ? &font_sharetech_56 : &font_sharetech_40, C_TEXT, "N");
 	lv_obj_center(v->gear);
@@ -912,7 +1009,7 @@ static void update_tach(item_view_t* v, bool slow) {
 	gauge_needle(g, rpm / 1000.0f);
 	const bool shift = e->shift_light || e->cut_active;
 	/* rim and shift lights flash red at 5 Hz at the shift point / limiter */
-	set_border(g->disc, &g->border_cache, shift && FLASH_FAST ? C_RPM_SHIFT : HEX(0xFFFFFF));
+	flash_ring(g, shift && FLASH_FAST);
 	if (g->ndots) {
 		/* 10 lights over the last 2000 rpm before the limiter: 4 green, 3 amber, 3 red */
 		int lit = (int)((rpm - (float)(g->rpm_limit - 2000)) / 200.0f);

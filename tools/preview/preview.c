@@ -101,6 +101,16 @@ int main(void) {
 	dash_state_init();
 	dash_state_set_demo(true);
 	ui_create();
+	if (getenv("BENCH_GAUGES_ONLY")) { /* profiling: the gauges page in the dark style, live demo only */
+		run(3000);
+		settings_preset_gauges(settings(), 2);
+		settings()->flat_style = STYLE_DARK;
+		rebuild_all_grids();
+		lv_tabview_set_active(s_tabview, 2, LV_ANIM_OFF);
+		run(500);
+		printf("live %.1f ms CPU/s\n", bench_live(5000));
+		return 0;
+	}
 	run(250);
 	save("boot_fadein.ppm");
 	run(650);
@@ -284,6 +294,19 @@ int main(void) {
 		save(relief_on() ? "course_relief.ppm" : "course_plat.ppm");
 		style_toggle();
 		run(500);
+	}
+	/* the gauges model (TEMP, set up above) in the dark style: same measure */
+	settings()->flat_style = STYLE_DARK;
+	for (int i = 0; i < PAGE_COUNT; i++) gloss_show(s_tabs[i].gloss, false);
+	for (int i = 0; i < BAR_SLOTS; i++) gloss_show(s_bar[i].gloss, false);
+	rebuild_all_grids();
+	lv_tabview_set_active(s_tabview, 2, LV_ANIM_OFF);
+	run(500);
+	bench_full(20);
+	{
+		const double full = bench_full(200);
+		const double live = bench_live(20000);
+		printf("BENCH cadrans plein ecran %.3f ms/image   demo en direct %.1f ms CPU par seconde\n", full, live);
 	}
 	return 0;
 }

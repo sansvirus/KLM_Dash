@@ -426,6 +426,9 @@ static void tile_update(tile_t* t, bool hide_if_absent) {
 	const bool dark = dark_on();
 	set_bg(t->box, &t->bg_cache, alarm && !flash ? C_ALARM_BG : (dark ? C_DARK_TILE : C_TILE), 0);
 	set_border(t->box, &t->border_cache, alarm ? C_ALARM_BORDER : (dark ? C_DARK_TILE : HEX(CAT[c->cat].border)));
+	if (dark && (lv_obj_get_style_border_width(t->box, 0) != 0) != alarm) {
+		lv_obj_set_style_border_width(t->box, alarm ? 2 : 0, 0); /* dark style: a border only in alarm */
+	}
 	set_fg(t->title, &t->title_cache, alarm ? C_ALARM_FG : (dark ? C_DARK_TITLE : HEX(CAT[c->cat].title)));
 	set_fg(t->value, &t->value_cache, isnan(v) || !s_snap.ecu_link_ok ? C_SUBTLE : C_TEXT);
 }
@@ -443,6 +446,8 @@ static void tile_dark_layout(tile_t* t, bool big) {
 	}
 	lv_obj_add_flag(t->unit, LV_OBJ_FLAG_HIDDEN);
 	lv_obj_add_flag(t->bar, LV_OBJ_FLAG_HIDDEN);
+	/* no border in this style (it had the tile's colour): one rounded shape less per redraw */
+	lv_obj_set_style_border_width(t->box, 0, 0);
 	lv_obj_set_style_text_font(t->title, big ? &font_sharetech_22 : &font_sharetech_16, 0);
 	lv_obj_set_size(t->title, lv_pct(100), lv_font_get_line_height(big ? &font_sharetech_22 : &font_sharetech_16));
 	lv_obj_set_style_text_align(t->title, LV_TEXT_ALIGN_CENTER, 0);
