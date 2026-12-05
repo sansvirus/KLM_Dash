@@ -45,6 +45,12 @@ jobs:
             expect: CONFIG_KLM_BOARD_WAVESHARE_P4_LCD7B=y CONFIG_ESP32P4_REV_MIN_100=y CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y CONFIG_SPIRAM_SPEED_200M=y
     steps:
       - uses: actions/checkout@v4
+      # Version reported to KLM Studio (esp_app_desc): the tag on a release, else the short commit.
+      # Written to version.txt because git describe is unreliable inside the IDF container.
+      - name: Firmware version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="$GITHUB_REF_NAME"; else v="${GITHUB_SHA::7}"; fi
+          echo "$v" > version.txt && echo "version $v"
       - name: ESP-IDF build (${{ matrix.board }})
         uses: espressif/esp-idf-ci-action@v1
         with:
@@ -101,4 +107,9 @@ jobs:
           mkdir out
           for d in klm-dash-*; do cp "$d/$d.bin" out/; done
           (cd out && sha256sum *.bin > SHA256SUMS.txt)
-          gh release create "${GITHUB_REF_NAME}" out/* --repo "${GITHUB_REPOSITORY}" --title "KLM Dash ${GITHUB_REF_NAME}" --notes "Images fusionnées (adresse 0x0) pour KLM Studio."
+          # the release may already exist (created from the GitHub web page with the tag): add the files to it
+          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" out/* --clobber --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create "${GITHUB_REF_NAME}" out/* --repo "${GITHUB_REPOSITORY}" --title "KLM Dash ${GITHUB_REF_NAME}" --notes "Images fusionnées (adresse 0x0) pour KLM Studio."
+          fi

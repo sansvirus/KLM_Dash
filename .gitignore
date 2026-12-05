@@ -11,3 +11,4 @@ test/test_klm_tune
 build_preview*/
 test/test_pclink
 test/test_speeduino
+version.txt
