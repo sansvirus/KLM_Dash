@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "lang.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -72,6 +73,7 @@ typedef struct {
 static dash_settings_t s_live;
 
 void settings_apply_units(const dash_settings_t* s) {
+	lang_set(s->lang); /* before the channel view: it holds the translated names */
 	channels_set_units(s->pressure_unit, s->mixture_unit, s->stoich);
 	actions_set_mixture_scale(s->mixture_unit == MIXTURE_AFR ? s->stoich : 1.0f);
 }
@@ -342,6 +344,9 @@ static void validate(dash_settings_t* s) {
 	}
 	if (s->flat_style > STYLE_DARK) {
 		s->flat_style = 0;
+	}
+	if (s->lang >= LANG_COUNT) {
+		s->lang = LANG_FR;
 	}
 	if (s->ecu_proto > ECU_PROTO_SPEEDUINO) {
 		s->ecu_proto = ECU_PROTO_KLM;

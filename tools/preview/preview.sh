@@ -13,7 +13,7 @@ mkdir -p "$OUT"
 gcc -std=gnu11 -O1 -w $DEFS -DLV_CONF_INCLUDE_SIMPLE -I "$HERE/stub" -I "$OUT/lvgl" -I "$ROOT/main" \
 	-I "$ROOT/components/klm_protocol/include" -I "$ROOT/components/klm_pclink/include" -I "$ROOT/test/stubs" "$HERE/preview.c" \
 	"$ROOT"/main/actions.c "$ROOT"/main/settings.c "$ROOT"/main/dash_state.c "$ROOT"/main/channels.c \
-	"$ROOT"/main/layout.c "$ROOT"/main/boot_logo.c "$ROOT"/main/fonts/*.c "$ROOT"/main/pc_link_server.c "$ROOT"/components/klm_pclink/klm_pclink.c "$ROOT"/components/klm_protocol/klm_protocol.c "$ROOT"/components/klm_protocol/speeduino_can.c $(find "$OUT/lvgl/src" -name '*.c') \
+	"$ROOT"/main/layout.c "$ROOT"/main/lang.c "$ROOT"/main/boot_logo.c "$ROOT"/main/fonts/*.c "$ROOT"/main/pc_link_server.c "$ROOT"/components/klm_pclink/klm_pclink.c "$ROOT"/components/klm_protocol/klm_protocol.c "$ROOT"/components/klm_protocol/speeduino_can.c $(find "$OUT/lvgl/src" -name '*.c') \
 	-lm -o "$OUT/preview" 2>/dev/null
 cd "$OUT" && ./preview
 python3 -c "

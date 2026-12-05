@@ -5,6 +5,7 @@
 
 #include "actions.h"
 #include "channels.h"
+#include "lang.h"
 #include "layout.h"
 
 /* The wire limits must match the firmware model. */
@@ -139,8 +140,8 @@ static void catalog_reply(pcl_reader_t* r, pcl_packet_t* rep, pcl_writer_t* w) {
 			const channel_t* c = channel_base((uint8_t)i); /* stored units: kPa, lambda */
 			e.id = (uint16_t)i;
 			e.group = (uint8_t)c->cat;
-			strncpy(e.name, c->name, sizeof(e.name) - 1);
-			strncpy(e.extra, c->unit, sizeof(e.extra) - 1);
+			strncpy(e.name, T(c->name), sizeof(e.name) - 1);
+			strncpy(e.extra, T(c->unit), sizeof(e.extra) - 1);
 			e.min = c->min;
 			e.max = c->max;
 			e.alarm_lo = c->alarm_lo;
@@ -149,13 +150,13 @@ static void catalog_reply(pcl_reader_t* r, pcl_packet_t* rep, pcl_writer_t* w) {
 			const action_t* a = action_at(i);
 			e.id = a->id;
 			e.group = (uint8_t)a->kind;
-			strncpy(e.name, a->name, sizeof(e.name) - 1);
-			strncpy(e.extra, a->group ? a->group : "", sizeof(e.extra) - 1);
+			strncpy(e.name, T(a->name), sizeof(e.name) - 1);
+			strncpy(e.extra, a->group ? T(a->group) : "", sizeof(e.extra) - 1);
 		} else {
 			const indicator_t* d = indicator_at(i);
 			e.id = d->id;
-			strncpy(e.name, d->name, sizeof(e.name) - 1);
-			strncpy(e.extra, d->group ? d->group : "", sizeof(e.extra) - 1);
+			strncpy(e.name, T(d->name), sizeof(e.name) - 1);
+			strncpy(e.extra, d->group ? T(d->group) : "", sizeof(e.extra) - 1);
 		}
 		pcl_writer_t probe = *w;
 		pcl_entry_encode(&probe, (pcl_catalog_t)kind, &e);

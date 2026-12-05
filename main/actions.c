@@ -1,4 +1,5 @@
 #include "actions.h"
+#include "lang.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -267,7 +268,7 @@ int indicator_state(const indicator_t* ind, const klm_ecu_state_t* e, char* text
 		snprintf(text, n, "--");
 		return 0;
 	}
-	snprintf(text, n, "%s", ind->name);
+	snprintf(text, n, "%s", T(ind->name));
 	switch (ind->id) {
 	case IND_ALS_TUNE: return e->als_enabled;
 	case IND_ALS_SWITCH: return e->als_switch;
@@ -291,7 +292,7 @@ int indicator_state(const indicator_t* ind, const klm_ecu_state_t* e, char* text
 	case IND_LINK: return e->dash_link_ok;
 	case IND_CRUISE: {
 		static const char* words[4] = { "Cruise off", "Cruise arme", "Cruise engage", "Cruise suspendu" };
-		snprintf(text, n, "%s", e->cruise_state < 4 ? words[e->cruise_state] : "Cruise ?");
+		snprintf(text, n, "%s", T(e->cruise_state < 4 ? words[e->cruise_state] : "Cruise ?"));
 		return e->cruise_state == 2;
 	}
 	default: return 0;

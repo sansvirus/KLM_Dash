@@ -1,4 +1,5 @@
 #include "channels.h"
+#include "lang.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -172,6 +173,8 @@ static void rebuild_view(void) {
 			default: v->name = "Trim AFR"; v->unit = "AFR"; v->fmt = "%+.2f"; break;
 			}
 		}
+		v->name = T(v->name); /* screen language (lang.h) */
+		v->unit = T(v->unit);
 	}
 	s_view_ready = true;
 }

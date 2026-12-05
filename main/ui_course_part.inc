@@ -147,7 +147,7 @@ static void action_btn_update(action_btn_t* b) {
 	} else if (a->kind == ACT_TC_CYCLE) {
 		snprintf(name, sizeof(name), s_tc_cycle ? "TC P%u" : "TC P-", s_tc_cycle);
 	} else {
-		snprintf(name, sizeof(name), "%s", a->name);
+		snprintf(name, sizeof(name), "%s", T(a->name));
 	}
 	if (strcmp(name, b->name_shown) != 0) {
 		snprintf(b->name_shown, sizeof(b->name_shown), "%s", name);
@@ -1085,7 +1085,7 @@ static void update_rpm(item_view_t* v, bool slow) {
 		fmt_value(buf, sizeof(buf), "%.0f", isnan(e->rpm) ? NAN : roundf(e->rpm / 10) * 10);
 		set_text(v->rpm_value, buf);
 		if (v->rpm_show_limit) {
-			snprintf(buf, sizeof(buf), "tr/min   limite %d", (int)max_rpm);
+			snprintf(buf, sizeof(buf), T("tr/min   limite %d"), (int)max_rpm);
 			set_text(v->rpm_limit, buf);
 		}
 	}
@@ -1167,7 +1167,7 @@ static const char* panel_default_name(void) {
 static void panel_refresh(void) {
 	char buf[64];
 	const layout_item_t* it = &s_panel_item;
-	lv_label_set_text(s_panel_name, panel_default_name());
+	lv_label_set_text(s_panel_name, T(panel_default_name()));
 	if (it->type == ITEM_VALUE || it->type == ITEM_DIAL) {
 		const channel_t* c = channel_get((uint8_t)it->id);
 		lv_obj_set_style_text_color(s_panel_name, HEX(CAT[c->cat].title), 0);
@@ -1177,7 +1177,7 @@ static void panel_refresh(void) {
 		lv_label_set_text(s_panel_lo, isnan(it->alarm_lo) ? "off" : buf);
 	}
 	if (s_panel_text) {
-		snprintf(buf, sizeof(buf), "Texte : %s", it->label[0] ? it->label : "(auto)");
+		snprintf(buf, sizeof(buf), T("Texte : %s"), it->label[0] ? it->label : "(auto)");
 		lv_label_set_text(s_panel_text, buf);
 	}
 	if (s_panel_size) {
@@ -1186,9 +1186,9 @@ static void panel_refresh(void) {
 	}
 	if (s_panel_led) {
 		const indicator_t* ind = indicator_get(it->led);
-		snprintf(buf, sizeof(buf), "Voyant : %s", ind ? ind->name : "aucun");
+		snprintf(buf, sizeof(buf), T("Voyant : %s"), T(ind ? ind->name : "aucun"));
 		lv_label_set_text(s_panel_led, buf);
-		lv_label_set_text(lv_obj_get_child(s_panel_led_btn, 0), s_panel_led_mode ? "Valeur" : "Voyant");
+		lv_label_set_text(lv_obj_get_child(s_panel_led_btn, 0), T(s_panel_led_mode ? "Valeur" : "Voyant"));
 	}
 }
 
@@ -1240,11 +1240,11 @@ static void panel_size_cb(lv_event_t* e) {
 	uint8_t mw, mh;
 	layout_min_size(s_panel_item.type, &mw, &mh);
 	if (w < mw || h < mh) {
-		lv_label_set_text(s_panel_msg, "Taille minimale");
+		lv_label_set_text(s_panel_msg, T("Taille minimale"));
 		return;
 	}
 	if (!layout_fits(page_layout(s_gp), s_panel_index, s_panel_item.x, s_panel_item.y, w, h)) {
-		lv_label_set_text(s_panel_msg, "Pas de place : deplace d'abord la tuile");
+		lv_label_set_text(s_panel_msg, T("Pas de place : deplace d'abord la tuile"));
 		return;
 	}
 	lv_label_set_text(s_panel_msg, "");
@@ -1340,7 +1340,7 @@ static void panel_text_done(const char* text) {
 static void panel_text_cb(lv_event_t* e) {
 	(void)e;
 	kb_open("Texte affiche (11 caracteres max, vide = automatique)",
-		s_panel_item.label[0] ? s_panel_item.label : panel_default_name(), LAYOUT_LABEL_LEN - 1, "Auto", panel_text_done);
+		s_panel_item.label[0] ? s_panel_item.label : T(panel_default_name()), LAYOUT_LABEL_LEN - 1, "Auto", panel_text_done);
 }
 
 /* ---- validate / delete / cancel */
@@ -1506,7 +1506,7 @@ static void open_bar_panel(int slot) {
 	s_panel_item.id = settings()->bar[slot];
 	memcpy(s_panel_item.label, settings()->bar_label[slot], LAYOUT_LABEL_LEN);
 	char title[48];
-	snprintf(title, sizeof(title), "Bouton %d de la barre du bas", slot + 1);
+	snprintf(title, sizeof(title), T("Bouton %d de la barre du bas"), slot + 1);
 	build_panel(title);
 }
 
@@ -1627,7 +1627,7 @@ static void show_marks(int p, bool on) {
 }
 
 static void edit_name_refresh(void) {
-	lv_label_set_text(s_edit_name, settings()->page_name[s_gp]);
+	lv_label_set_text(s_edit_name, T(settings()->page_name[s_gp]));
 }
 
 static void set_edit_visuals(bool on) {
@@ -1837,7 +1837,7 @@ static void page_panel_cb(lv_event_t* e) {
 	(void)e;
 	lv_obj_t* panel = modal_open(520, 400);
 	char title[48];
-	snprintf(title, sizeof(title), "Page %d : %s", s_gp + 1, settings()->page_name[s_gp]);
+	snprintf(title, sizeof(title), T("Page %d : %s"), s_gp + 1, T(settings()->page_name[s_gp]));
 	lv_obj_t* t = label(panel, &lv_font_montserrat_28, C_TEXT, title);
 	lv_obj_align(t, LV_ALIGN_TOP_LEFT, 6, 0);
 	lv_obj_t* col = row(panel, 490, 300, 10);

@@ -6,6 +6,7 @@
 #include "actions.h"
 #include "channels.h"
 #include "settings.h"
+#include "lang.h"
 
 unsigned char g_nvs_blob[65536];
 size_t g_nvs_len;
@@ -205,6 +206,16 @@ static void test_style_values(void) {
 	settings_save(&s);
 	settings_load(&r);
 	CHECK(r.flat_style == STYLE_RELIEF);
+	s.flat_style = STYLE_FLAT;
+	s.lang = LANG_EN; /* the language is kept */
+	settings_save(&s);
+	settings_load(&r);
+	CHECK(r.lang == LANG_EN);
+	s.lang = 4; /* unknown: French */
+	settings_save(&s);
+	settings_load(&r);
+	CHECK(r.lang == LANG_FR);
+	lang_set(LANG_FR);
 }
 
 int main(void) {

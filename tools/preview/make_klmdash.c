@@ -1,5 +1,5 @@
 /* Build: gcc -std=gnu11 -I main -I components/klm_pclink/include -I components/klm_protocol/include -I test/stubs
-   tools/preview/make_klmdash.c main/settings.c main/layout.c main/actions.c main/channels.c main/pc_link_server.c
+   tools/preview/make_klmdash.c main/settings.c main/layout.c main/actions.c main/lang.c main/channels.c main/pc_link_server.c
    components/klm_pclink/klm_pclink.c components/klm_protocol/klm_protocol.c -lm -o make_klmdash
    Run: ./make_klmdash examples/KLM_cadrans_sombre.klmdash */
 /* Builds a .klmdash (KLM Studio page file) with the dash's own code: defaults, the gauges model

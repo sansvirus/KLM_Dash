@@ -28,6 +28,7 @@
 #include "boot_logo.h"
 #include "channels.h"
 #include "dash_state.h"
+#include "lang.h"
 #include "lvgl.h"
 #include "settings.h"
 
@@ -97,7 +98,7 @@ static lv_obj_t* label(lv_obj_t* parent, const lv_font_t* font, lv_color_t color
 	lv_obj_t* l = lv_label_create(parent);
 	lv_obj_set_style_text_font(l, font, 0);
 	lv_obj_set_style_text_color(l, color, 0);
-	lv_label_set_text(l, text);
+	lv_label_set_text(l, T(text)); /* fixed texts are written in French, shown in the screen language */
 	return l;
 }
 
@@ -208,7 +209,7 @@ static bool dark_on(void) {
 }
 
 static const char* style_name(void) {
-	return dark_on() ? "Sombre" : relief_on() ? "Relief" : "Plat";
+	return T(dark_on() ? "Sombre" : relief_on() ? "Relief" : "Plat");
 }
 
 /*
@@ -458,7 +459,8 @@ static lv_obj_t* s_tabview;
 enum { PAGE_DIAG = USER_PAGES, PAGE_COUNT };
 
 static const char* page_name(int i) {
-	return i < USER_PAGES ? settings()->page_name[i] : "DIAG";
+	/* a default name ("COURSE") follows the language; a name the user typed is shown as typed */
+	return i < USER_PAGES ? T(settings()->page_name[i]) : "DIAG";
 }
 
 /*
@@ -556,7 +558,7 @@ static void update_status_bar(void) {
 		pill_set(&st_ecu, true, C_ALARM_BG, C_ALARM_FG);
 	} else if (!e->dash_link_ok && settings()->ecu_proto != ECU_PROTO_SPEEDUINO) {
 		/* Speeduino never acknowledges the dash (read-only): heard = OK */
-		set_text(st_ecu.text, "LIEN");
+		set_text(st_ecu.text, T("LIEN"));
 		pill_set(&st_ecu, true, C_WARN_BG, C_WARN_FG);
 	} else {
 		set_text(st_ecu.text, "ECU OK");
@@ -623,10 +625,10 @@ static const float STOICH_PRESETS[4] = { 14.7f, 14.1f, 9.8f, 6.4f }; /* essence,
 static void unit_labels_refresh(void) {
 	char buf[32];
 	const dash_settings_t* st = settings();
-	snprintf(buf, sizeof(buf), "Pression %s", channels_pressure_unit_name(st->pressure_unit));
+	snprintf(buf, sizeof(buf), T("Pression %s"), channels_pressure_unit_name(st->pressure_unit));
 	lv_label_set_text(lv_obj_get_child(s_unit_btn[0], 0), buf);
-	lv_label_set_text(lv_obj_get_child(s_unit_btn[1], 0), st->mixture_unit == MIXTURE_AFR ? "Melange AFR" : "Melange lambda");
-	snprintf(buf, sizeof(buf), "Stoech %.1f", (double)st->stoich);
+	lv_label_set_text(lv_obj_get_child(s_unit_btn[1], 0), T(st->mixture_unit == MIXTURE_AFR ? "Melange AFR" : "Melange lambda"));
+	snprintf(buf, sizeof(buf), T("Stoech %.1f"), (double)st->stoich);
 	lv_label_set_text(lv_obj_get_child(s_unit_btn[2], 0), buf);
 	if (st->mixture_unit == MIXTURE_AFR) {
 		lv_obj_remove_state(s_unit_btn[2], LV_STATE_DISABLED);
@@ -689,6 +691,18 @@ static void ecu_cb(lv_event_t* e) {
 	lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), ecu_name());
 }
 
+/* Francais <-> English: saved, then the whole UI is rebuilt in the new language (relang_async). */
+static void relang_async(void* ud);
+
+static void lang_cb(lv_event_t* e) {
+	(void)e;
+	dash_settings_t* st = settings();
+	st->lang = st->lang == LANG_EN ? LANG_FR : LANG_EN;
+	settings_save(st);
+	settings_apply_units(st); /* language first, then the channel names */
+	lv_async_call(relang_async, NULL);
+}
+
 static void edit_pages_cb(lv_event_t* e) {
 	(void)e;
 	enter_edit();
@@ -746,13 +760,20 @@ static void create_diag(lv_obj_t* page) {
 	label(side, &lv_font_montserrat_14, C_DIM, "Ou appui long sur une page\n(tuile ou fond vide)");
 	lv_obj_t* edit = pill_button(side, "Modifier les pages", 230, 52, HEX(0x042C53));
 	lv_obj_add_event_cb(edit, edit_pages_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_t* opts = row(side, 240, 52, 6);
+	lv_obj_t* opts = row(side, 248, 52, 6);
 	lv_obj_set_flex_flow(opts, LV_FLEX_FLOW_ROW);
-	lv_obj_t* fps = pill_button(opts, "FPS on", 112, 52, C_PILL);
+	lv_obj_t* fps = pill_button(opts, "FPS on", 78, 52, C_PILL);
 	lv_obj_add_event_cb(fps, fps_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_t* style = pill_button(opts, style_name(), 120, 52, C_PILL);
+	lv_obj_t* style = pill_button(opts, style_name(), 92, 52, C_PILL);
 	lv_obj_add_event_cb(style, style_cb, LV_EVENT_CLICKED, NULL);
 	s_style_btn = style;
+	/* language: shows the current one, a tap switches */
+	lv_obj_t* lang = pill_button(opts, lang_get() == LANG_EN ? "EN" : "FR", 66, 52, HEX(0x042C53));
+	lv_obj_add_event_cb(lang, lang_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_t* small[3] = { fps, style, lang };
+	for (int i = 0; i < 3; i++) {
+		lv_obj_set_style_text_font(lv_obj_get_child(small[i], 0), &lv_font_montserrat_16, 0);
+	}
 }
 
 bool ui_replace_settings(const dash_settings_t* s) {
@@ -802,29 +823,29 @@ static void update_diag(void) {
 	if (settings()->ecu_proto == ECU_PROTO_SPEEDUINO) {
 		/* read-only: Speeduino's "Haltech" CAN broadcast, no identity, no codes, nothing sent */
 		snprintf(text, sizeof(text),
-			"Carte : %s\n"
+			T("Carte : %s\n"
 			"ECU : Speeduino, broadcast CAN Haltech\n"
 			"Lecture seule : les boutons n'envoient rien\n"
 			"Liaison : %s\n"
-			"Trames recues %lu  %s",
-			BOARD_NAME, s_snap.ecu_link_ok ? "OK" : "aucune trame 0x360",
+			"Trames recues %lu  %s"),
+			BOARD_NAME, s_snap.ecu_link_ok ? "OK" : T("aucune trame 0x360"),
 			(unsigned long)e->rx_good, s_snap.bus_off ? "BUS-OFF" : "");
 		set_text(diag_label, text);
 		return;
 	}
 	snprintf(text, sizeof(text),
-		"Carte : %s\n"
+		T("Carte : %s\n"
 		"Protocole ECU %u.%u  %s\n"
 		"Firmware ECU %lu   uptime %u s\n"
 		"Codes defaut (%u) : %s\n"
 		"Coupure essence %u   allumage %u\n"
 		"RX %lu   CRC %lu   compteur %lu\n"
 		"TX %lu   erreurs %lu  %s\n"
-		"Ventilos %s/%s  pompe %s  DFCO %s",
+		"Ventilos %s/%s  pompe %s  DFCO %s"),
 		BOARD_NAME,
-		e->proto_major, e->proto_minor, e->seen[KLM_IDENT] ? (proto_ok ? "OK" : "INCOMPATIBLE") : "(attente)",
+		e->proto_major, e->proto_minor, e->seen[KLM_IDENT] ? (proto_ok ? "OK" : "INCOMPATIBLE") : T("(attente)"),
 		(unsigned long)e->fw_version, e->uptime_s,
-		e->dtc_count, n ? dtc : "aucun",
+		e->dtc_count, n ? dtc : T("aucun"),
 		e->fuel_cut_code, e->spark_cut_code,
 		(unsigned long)e->rx_good, (unsigned long)e->rx_crc_errors, (unsigned long)e->rx_counter_errors,
 		(unsigned long)s_snap.tx_count, (unsigned long)s_snap.tx_errors, s_snap.bus_off ? "BUS-OFF" : "",
@@ -935,7 +956,9 @@ static lv_obj_t* add_page(const char* name) {
 	return p;
 }
 
-void ui_create(void) {
+static lv_timer_t* s_refresh;
+
+static void ui_build(bool splash) {
 	lv_obj_t* scr = lv_screen_active();
 	lv_obj_set_style_bg_color(scr, C_BG, 0);
 	lv_obj_set_style_text_color(scr, C_TEXT, 0);
@@ -958,10 +981,35 @@ void ui_create(void) {
 	create_button_bar(scr);
 
 	/* 40 Hz: the panel itself tops out near 39 Hz (16 MHz pixel clock, 820 x 500 total). */
-	lv_timer_create(refresh_cb, 25, NULL);
+	s_refresh = lv_timer_create(refresh_cb, 25, NULL);
 
 	/* hidden by default: it sat on the 6th bottom-bar button. DIAG > Afficher FPS. */
 	fps_set_visible(false);
 
-	splash_create();
+	if (splash) {
+		splash_create();
+	}
 }
+
+void ui_create(void) {
+	ui_build(true);
+}
+
+/* Language change: everything is rebuilt from scratch (texts are set when objects are created). */
+static void relang_async(void* ud) {
+	(void)ud;
+	lv_timer_delete(s_refresh);
+	lv_obj_clean(lv_layer_top()); /* an open panel or keyboard */
+	s_modal = NULL;
+	s_kb_layer = NULL;
+	s_kb_ta = NULL;
+	lv_obj_clean(lv_screen_active());
+	memset(s_grids, 0, sizeof(s_grids));
+	memset(s_tabs, 0, sizeof(s_tabs));
+	s_editing = false;
+	s_fps_shown = false;
+	ui_build(false);
+	lv_tabview_set_active(s_tabview, PAGE_DIAG, LV_ANIM_OFF);
+	update_status_bar();
+}
+

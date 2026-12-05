@@ -1,4 +1,4 @@
-set(srcs "main.c" "board_common.c" "can_link.c" "dash_state.c" "ui.c" "channels.c" "settings.c" "actions.c" "layout.c" "boot_logo.c" "pc_link.c" "pc_link_server.c"
+set(srcs "main.c" "board_common.c" "can_link.c" "dash_state.c" "ui.c" "channels.c" "settings.c" "actions.c" "layout.c" "lang.c" "boot_logo.c" "pc_link.c" "pc_link_server.c"
     "fonts/font_sharetech_16.c" "fonts/font_sharetech_22.c" "fonts/font_sharetech_30.c"
     "fonts/font_sharetech_40.c" "fonts/font_sharetech_56.c" "fonts/font_sharetech_80.c"
     "fonts/font_racing_28.c" "fonts/font_racing_40.c")

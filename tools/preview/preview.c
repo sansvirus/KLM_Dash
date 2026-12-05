@@ -243,6 +243,35 @@ int main(void) {
 	settings()->flat_style = STYLE_RELIEF;
 	rebuild_all_grids();
 
+	/* English: DIAG button, then a page, DIAG and the item panel */
+	lv_tabview_set_active(s_tabview, PAGE_DIAG, LV_ANIM_OFF);
+	lang_cb(NULL);
+	run(600);
+	save("en_diag.ppm");
+	lv_tabview_set_active(s_tabview, 0, LV_ANIM_OFF);
+	update_status_bar();
+	run(1200);
+	save("en_page1.ppm");
+	lv_tabview_set_active(s_tabview, 2, LV_ANIM_OFF);
+	update_status_bar();
+	run(1200);
+	save("en_gauges.ppm");
+	enter_edit();
+	run(400);
+	page_panel_cb(NULL);
+	run(300);
+	save("en_page_panel.ppm");
+	modal_close();
+	open_item_panel(1);
+	run(300);
+	save("en_dial_panel.ppm");
+	modal_close();
+	exit_edit_cb(NULL);
+	lv_tabview_set_active(s_tabview, PAGE_DIAG, LV_ANIM_OFF);
+	lang_cb(NULL); /* back to French */
+	run(600);
+	save("fr_diag_again.ppm");
+
 	/* relief vs flat on COURSE (same frames, same CPU): a ratio, not ESP32 milliseconds */
 	lv_tabview_set_active(s_tabview, 0, LV_ANIM_OFF);
 	run(500);

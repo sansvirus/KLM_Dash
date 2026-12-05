@@ -38,7 +38,8 @@ typedef struct {
 	float stoich;             /* AFR at lambda 1 when mixture_unit = AFR */
 	uint8_t flat_style;       /* STYLE_*: 0 = relief (gloss, default), 1 = flat, 2 = dark; was spare: old blobs read 0 */
 	uint8_t ecu_proto;        /* ECU_PROTO_*: 0 = epicEFI KLM protocol (default), 1 = Speeduino CAN; was spare */
-	uint8_t spare[30];        /* zero; room for later options without a new blob version */
+	uint8_t lang;             /* LANG_* (lang.h): 0 = French (default), 1 = English; was spare */
+	uint8_t spare[29];        /* zero; room for later options without a new blob version */
 } dash_settings_t;
 
 /* Pushes the unit choices to channels.c (call after load or after changing them). */
