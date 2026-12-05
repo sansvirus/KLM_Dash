@@ -2,6 +2,9 @@
 #include <stdio.h>
 #include <time.h>
 #include "ui.c"
+#include <stdlib.h>
+#include "klm_pclink.h"
+#include "pc_link_server.h"
 
 unsigned char g_nvs_blob[65536];
 size_t g_nvs_len;
@@ -78,6 +81,22 @@ int main(void) {
 	lv_display_set_flush_cb(d, flush);
 
 	settings_load(settings());
+	/* KLMDASH=file.klmdash: start from a KLM Studio page file, as if sent to the screen */
+	const char* klmdash = getenv("KLMDASH");
+	if (klmdash) {
+		static uint8_t fb_file[PCL_SETTINGS_MAX_BYTES];
+		static pcl_settings_t w;
+		FILE* kf = fopen(klmdash, "rb");
+		const size_t n = kf ? fread(fb_file, 1, sizeof(fb_file), kf) : 0;
+		if (kf) fclose(kf);
+		if (!pcl_settings_decode(fb_file, n, &w)) {
+			fprintf(stderr, "%s: not a .klmdash\n", klmdash);
+			return 1;
+		}
+		dash_settings_t base = *settings();
+		pcs_from_wire(&w, &base, settings());
+		settings_apply_units(settings());
+	}
 	settings()->demo = true;
 	dash_state_init();
 	dash_state_set_demo(true);
