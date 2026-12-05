@@ -16,7 +16,7 @@ for variant in 800 1024; do
 		-I "$HERE/stub" -I "$OUT/lvgl" -I "$ROOT/main" -I "$ROOT/components/klm_protocol/include" -I "$ROOT/test/stubs" \
 		"$HERE/websim.c" "$ROOT"/main/actions.c "$ROOT"/main/settings.c "$ROOT"/main/dash_state.c \
 		"$ROOT"/main/channels.c "$ROOT"/main/layout.c "$ROOT"/main/lang.c "$ROOT"/main/boot_logo.c "$ROOT"/main/fonts/*.c \
-		"$ROOT"/components/klm_protocol/klm_protocol.c "$ROOT"/components/klm_protocol/speeduino_can.c $LVGL_SRC \
+		"$ROOT"/components/klm_protocol/klm_protocol.c "$ROOT"/components/klm_protocol/speeduino_can.c "$ROOT"/components/klm_protocol/epic_can.c $LVGL_SRC \
 		-s -Wl,-z,stack-size=1048576 -lm -o "$OUT/klm_dash_$variant.wasm"
 	echo "built $OUT/klm_dash_$variant.wasm ($(wc -c < "$OUT/klm_dash_$variant.wasm") bytes)"
 done

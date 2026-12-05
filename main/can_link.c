@@ -9,6 +9,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
+#include <string.h>
+
 static const char* TAG = "can";
 
 #define COMMAND_PERIOD_MS 50 /* 20 Hz, klm_dash.md section 3 */
@@ -53,14 +55,33 @@ static void handle_bus_state(void) {
 	}
 }
 
+#define EPIC_TICK_MS 5 /* EPIC CAN: requests go out in small groups, never a burst */
+
 static void tx_task(void* arg) {
 	(void)arg;
 	TickType_t wake = xTaskGetTickCount();
+	uint32_t ticks = 0;
 	for (;;) {
-		vTaskDelayUntil(&wake, pdMS_TO_TICKS(COMMAND_PERIOD_MS));
+		vTaskDelayUntil(&wake, pdMS_TO_TICKS(EPIC_TICK_MS));
+		if (dash_state_protocol() == ECU_PROTO_EPIC) {
+			/* read requests only (0x700 + ecuCanId); never a write to the ECU */
+			uint32_t ids[4];
+			uint8_t data[4][8];
+			const int n = dash_state_epic_requests(dash_now_ms(), ids, data, 4);
+			for (int i = 0; i < n; i++) {
+				twai_message_t m = { 0 };
+				m.identifier = ids[i];
+				m.data_length_code = 8;
+				memcpy(m.data, data[i], 8);
+				dash_state_on_tx(twai_transmit(&m, 0) == ESP_OK);
+			}
+		}
+		if (++ticks % (COMMAND_PERIOD_MS / EPIC_TICK_MS) != 0) {
+			continue;
+		}
 		handle_bus_state();
-		if (dash_state_protocol() == ECU_PROTO_SPEEDUINO) {
-			continue; /* read-only: nothing is ever sent on a Speeduino bus */
+		if (dash_state_protocol() != ECU_PROTO_KLM) {
+			continue; /* Speeduino and EPIC CAN are read-only: no command frame */
 		}
 
 		twai_message_t msg = { 0 };

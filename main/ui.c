@@ -561,8 +561,8 @@ static void update_status_bar(void) {
 	} else if (!s_snap.ecu_link_ok) {
 		set_text(st_ecu.text, "ECU --");
 		pill_set(&st_ecu, true, C_ALARM_BG, C_ALARM_FG);
-	} else if (!e->dash_link_ok && settings()->ecu_proto != ECU_PROTO_SPEEDUINO) {
-		/* Speeduino never acknowledges the dash (read-only): heard = OK */
+	} else if (!e->dash_link_ok && settings()->ecu_proto == ECU_PROTO_KLM) {
+		/* Speeduino and EPIC CAN never acknowledge the dash (read-only): heard = OK */
 		set_text(st_ecu.text, T("LIEN"));
 		pill_set(&st_ecu, true, C_WARN_BG, C_WARN_FG);
 	} else {
@@ -684,16 +684,41 @@ static void style_cb(lv_event_t* e) {
 }
 
 static const char* ecu_name(void) {
-	return settings()->ecu_proto == ECU_PROTO_SPEEDUINO ? "Speeduino (CAN)" : "epicEFI (KLM)";
+	switch (settings()->ecu_proto) {
+	case ECU_PROTO_SPEEDUINO: return "Speeduino (CAN)";
+	case ECU_PROTO_EPIC: return "epicEFI (EPIC CAN)";
+	default: return "epicEFI (KLM)";
+	}
+}
+
+static lv_obj_t* s_epic_id_btn; /* EPIC CAN: the ECU's ecuCanId, shown only in that mode */
+
+static void epic_id_refresh(void) {
+	char buf[12];
+	snprintf(buf, sizeof(buf), "ID %u", settings()->epic_ecu_id);
+	lv_label_set_text(lv_obj_get_child(s_epic_id_btn, 0), buf);
+	if (settings()->ecu_proto == ECU_PROTO_EPIC) lv_obj_remove_flag(s_epic_id_btn, LV_OBJ_FLAG_HIDDEN);
+	else lv_obj_add_flag(s_epic_id_btn, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* ecuCanId 1 -> 2 -> ... -> 15 -> 1, as set in TunerStudio on the ECU (EPIC CAN Bus dialog) */
+static void epic_id_cb(lv_event_t* e) {
+	(void)e;
+	dash_settings_t* st = settings();
+	st->epic_ecu_id = (uint8_t)(st->epic_ecu_id % 15 + 1);
+	settings_save(st);
+	dash_state_set_epic_id(st->epic_ecu_id);
+	epic_id_refresh();
 }
 
 /* epicEFI <-> Speeduino: the decoder changes at once, the received values start again from "--". */
 static void ecu_cb(lv_event_t* e) {
 	dash_settings_t* st = settings();
-	st->ecu_proto = st->ecu_proto == ECU_PROTO_SPEEDUINO ? ECU_PROTO_KLM : ECU_PROTO_SPEEDUINO;
+	st->ecu_proto = (uint8_t)((st->ecu_proto + 1) % (ECU_PROTO_EPIC + 1)); /* KLM -> Speeduino -> EPIC CAN */
 	settings_save(st);
 	dash_state_set_protocol(st->ecu_proto);
 	lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), ecu_name());
+	epic_id_refresh();
 }
 
 /* Francais <-> English: saved, then the whole UI is rebuilt in the new language (relang_async). */
@@ -744,6 +769,10 @@ static void create_diag(lv_obj_t* page) {
 	lv_obj_t* ecu = pill_button(er, ecu_name(), 230, 48, HEX(0x042C53));
 	lv_obj_set_style_text_font(lv_obj_get_child(ecu, 0), &lv_font_montserrat_16, 0);
 	lv_obj_add_event_cb(ecu, ecu_cb, LV_EVENT_CLICKED, NULL);
+	s_epic_id_btn = pill_button(er, "ID 1", 84, 48, C_PILL);
+	lv_obj_set_style_text_font(lv_obj_get_child(s_epic_id_btn, 0), &lv_font_montserrat_16, 0);
+	lv_obj_add_event_cb(s_epic_id_btn, epic_id_cb, LV_EVENT_CLICKED, NULL);
+	epic_id_refresh();
 
 	lv_obj_t* side = box(page, C_TILE, TILE_RADIUS);
 	lv_obj_set_size(side, BOARD_LCD_H_RES - 500 - 3 * PAD, PAGE_H - 2 * PAD);
@@ -825,6 +854,27 @@ static void update_diag(void) {
 	}
 	const bool proto_ok = e->proto_major == KLM_PROTOCOL_MAJOR;
 	static char text[512];
+	if (settings()->ecu_proto == ECU_PROTO_EPIC) {
+		/* read-only: the ECU's EPIC CAN variable reads; names it does not answer are listed */
+		epic_info_t in;
+		dash_state_epic_info(&in);
+		char miss[96] = "";
+		int m = 0;
+		for (int i = 0; i < 4 && in.missing[i]; i++) {
+			m += snprintf(miss + m, sizeof(miss) - (size_t)m, "%s%s", i ? ", " : "", in.missing[i]);
+		}
+		snprintf(text, sizeof(text),
+			T("Carte : %s\n"
+			"ECU : epicEFI, EPIC CAN (ecuCanId %u)\n"
+			"Lecture seule : les boutons n'envoient rien\n"
+			"Variables recues %d / %d\n"
+			"Demandes %lu  reponses %lu  %s\n"
+			"Sans reponse : %s"),
+			BOARD_NAME, in.ecu_id, in.answered, in.total, (unsigned long)in.requests,
+			(unsigned long)in.answers, s_snap.bus_off ? "BUS-OFF" : "", m ? miss : T("aucune"));
+		set_text(diag_label, text);
+		return;
+	}
 	if (settings()->ecu_proto == ECU_PROTO_SPEEDUINO) {
 		/* read-only: Speeduino's "Haltech" CAN broadcast, no identity, no codes, nothing sent */
 		snprintf(text, sizeof(text),

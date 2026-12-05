@@ -211,6 +211,19 @@ static void test_style_values(void) {
 	settings_save(&s);
 	settings_load(&r);
 	CHECK(r.lang == LANG_EN);
+	s.ecu_proto = ECU_PROTO_EPIC; /* EPIC CAN and its ECU id are kept */
+	s.epic_ecu_id = 7;
+	settings_save(&s);
+	settings_load(&r);
+	CHECK(r.ecu_proto == ECU_PROTO_EPIC && r.epic_ecu_id == 7);
+	s.ecu_proto = 3; /* unknown: KLM; id 0 (older blob): 1 */
+	s.epic_ecu_id = 0;
+	settings_save(&s);
+	settings_load(&r);
+	CHECK(r.ecu_proto == ECU_PROTO_KLM && r.epic_ecu_id == 1);
+	dash_settings_t d;
+	settings_defaults(&d);
+	CHECK(d.epic_ecu_id == 1);
 	s.lang = 4; /* unknown: French */
 	settings_save(&s);
 	settings_load(&r);

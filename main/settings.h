@@ -18,7 +18,8 @@
 #define USER_PAGES 5
 /* Which ECU feeds the dash (settings.ecu_proto) */
 #define ECU_PROTO_KLM 0       /* epicEFI, KLM Dash protocol: values, states, buttons and commands */
-#define ECU_PROTO_SPEEDUINO 1 /* Speeduino "Haltech" CAN broadcast: values only, nothing sent */        /* grid pages; DIAG stays fixed after them */
+#define ECU_PROTO_SPEEDUINO 1 /* Speeduino "Haltech" CAN broadcast: values only, nothing sent */
+#define ECU_PROTO_EPIC 2      /* standard epicEFI, its EPIC CAN variable reads: values only, no ECU change */        /* grid pages; DIAG stays fixed after them */
 /* settings.flat_style */
 #define STYLE_RELIEF 0
 #define STYLE_FLAT 1
@@ -39,7 +40,8 @@ typedef struct {
 	uint8_t flat_style;       /* STYLE_*: 0 = relief (gloss, default), 1 = flat, 2 = dark; was spare: old blobs read 0 */
 	uint8_t ecu_proto;        /* ECU_PROTO_*: 0 = epicEFI KLM protocol (default), 1 = Speeduino CAN; was spare */
 	uint8_t lang;             /* LANG_* (lang.h): 0 = French (default), 1 = English; was spare */
-	uint8_t spare[29];        /* zero; room for later options without a new blob version */
+	uint8_t epic_ecu_id;      /* EPIC CAN: the ECU's ecuCanId, 1..15; 0 (old blobs) reads as 1; was spare */
+	uint8_t spare[28];        /* zero; room for later options without a new blob version */
 } dash_settings_t;
 
 /* Pushes the unit choices to channels.c (call after load or after changing them). */

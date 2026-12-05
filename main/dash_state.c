@@ -2,6 +2,7 @@
 
 #include "settings.h"
 #include "speeduino_can.h"
+#include "epic_can.h"
 
 #include <math.h>
 #include <string.h>
@@ -119,12 +120,40 @@ void dash_state_init(void) {
 #define UNLOCK() xSemaphoreGive(s_lock)
 
 static uint8_t s_proto = ECU_PROTO_KLM;
+static epic_poll_t s_epic;
 
 void dash_state_set_protocol(uint8_t proto) {
 	LOCK();
 	if (proto != s_proto) {
 		s_proto = proto;
 		klm_state_init(&s_ecu); /* nothing from the other protocol survives */
+		epic_poll_init(&s_epic, settings()->epic_ecu_id);
+	}
+	UNLOCK();
+}
+
+void dash_state_set_epic_id(uint8_t ecu_id) {
+	LOCK();
+	epic_poll_init(&s_epic, ecu_id);
+	UNLOCK();
+}
+
+int dash_state_epic_requests(uint32_t now_ms, uint32_t* ids, uint8_t (*data)[8], int max) {
+	LOCK();
+	const int n = s_proto == ECU_PROTO_EPIC ? epic_poll(&s_epic, now_ms, ids, data, max) : 0;
+	UNLOCK();
+	return n;
+}
+
+void dash_state_epic_info(epic_info_t* out) {
+	LOCK();
+	out->ecu_id = s_epic.ecu_id;
+	out->requests = s_epic.requests;
+	out->answers = s_epic.answers;
+	out->answered = epic_answered_count(&s_epic);
+	out->total = epic_var_count();
+	for (int i = 0; i < 4; i++) {
+		out->missing[i] = epic_missing_name(&s_epic, i);
 	}
 	UNLOCK();
 }
@@ -137,6 +166,8 @@ void dash_state_on_frame(uint32_t base_id, uint32_t id, const uint8_t* data, uin
 	LOCK();
 	if (s_proto == ECU_PROTO_SPEEDUINO) {
 		spd_decode(&s_ecu, id, data, dlc, now_ms);
+	} else if (s_proto == ECU_PROTO_EPIC) {
+		epic_decode(&s_epic, &s_ecu, id, data, dlc, now_ms);
 	} else {
 		klm_decode(&s_ecu, base_id, id, data, dlc, now_ms);
 	}

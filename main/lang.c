@@ -110,6 +110,19 @@ static const tr_t TABLE[] = {
 	{ "aucune trame 0x360", "no 0x360 frame" },
 	{ "(attente)", "(waiting)" },
 	{ "aucun", "none" },
+	{ "aucune", "none" },
+	{ "Carte : %s\n"
+	  "ECU : epicEFI, EPIC CAN (ecuCanId %u)\n"
+	  "Lecture seule : les boutons n'envoient rien\n"
+	  "Variables recues %d / %d\n"
+	  "Demandes %lu  reponses %lu  %s\n"
+	  "Sans reponse : %s",
+	  "Board: %s\n"
+	  "ECU: epicEFI, EPIC CAN (ecuCanId %u)\n"
+	  "Read only: the buttons send nothing\n"
+	  "Variables received %d / %d\n"
+	  "Requests %lu  answers %lu  %s\n"
+	  "No answer: %s" },
 	{ "Carte : %s\n"
 	  "ECU : Speeduino, broadcast CAN Haltech\n"
 	  "Lecture seule : les boutons n'envoient rien\n"

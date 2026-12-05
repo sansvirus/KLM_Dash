@@ -228,6 +228,7 @@ void settings_defaults(dash_settings_t* s) {
 	}
 	settings_default_bar(s);
 	s->demo = false;
+	s->epic_ecu_id = 1; /* epicEFI's default ecuCanId */
 	s->pressure_unit = PRESSURE_BAR;
 	s->mixture_unit = MIXTURE_LAMBDA;
 	s->stoich = 14.7f;
@@ -348,7 +349,10 @@ static void validate(dash_settings_t* s) {
 	if (s->lang >= LANG_COUNT) {
 		s->lang = LANG_FR;
 	}
-	if (s->ecu_proto > ECU_PROTO_SPEEDUINO) {
+	if (s->epic_ecu_id == 0 || s->epic_ecu_id > 15) {
+		s->epic_ecu_id = 1; /* epicEFI's default ecuCanId */
+	}
+	if (s->ecu_proto > ECU_PROTO_EPIC) {
 		s->ecu_proto = ECU_PROTO_KLM;
 	}
 	for (int i = 0; i < BAR_SLOTS; i++) {

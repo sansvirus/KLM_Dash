@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <time.h>
 #include "ui.c"
+#include "epic_can.h"
 #include <stdlib.h>
 #include "klm_pclink.h"
 #include "pc_link_server.h"
@@ -30,6 +31,51 @@ static void run(int ms) {
 	for (int i = 0; i < ms / 5; i++) {
 		g_fake_us += 5000;
 		lv_timer_handler();
+	}
+}
+
+/* A pretend epicEFI ECU on EPIC CAN: answers the dash's read requests like epic_handle_var_request()
+   (hash echoed, float32 big endian on 0x720 + id), silent for names it does not have. */
+static float fake_epic_value(const char* name, bool* known) {
+	static const struct { const char* n; float v; } vals[] = {
+		{ "RPMValue", 5480 }, { "MAPValue", 172 }, { "TPSValue", 64 }, { "throttlePedalPosition", 66 },
+		{ "vehicleSpeedKph", 143 }, { "detectedGear", 3 }, { "lambdaValue", 0.82f }, { "lambdaValue2", 0.84f },
+		{ "targetLambda", 0.80f }, { "ignitionAdvanceCyl1", 21.5f }, { "oilPressure", 410 },
+		{ "lowFuelPressure", 380 }, { "VBatt", 13.9f }, { "boostboostControlTarget", 180 }, { "flexPercent", 0 },
+		{ "fuelTankLevel", 58 }, { "rpmHardLimit", 7200 }, { "isLaunchCondition", 0 },
+		{ "fuelPumpisFuelPumpOn", 1 }, { "hasCriticalError", 0 }, { "coolant", 88 }, { "intake", 36 },
+		{ "oilTemp", 104 }, { "fuelTemp", 29 }, { "ambientTemp", 18 }, { "auxTemp1", 55 },
+		{ "internalMcuTemperature", 41 }, { "egt1", 812 }, { "egt2", 798 }, { "egt3", 821 }, { "egt4", 805 },
+	};
+	for (size_t i = 0; i < sizeof(vals) / sizeof(vals[0]); i++) {
+		if (strcmp(vals[i].n, name) == 0) {
+			*known = true;
+			return vals[i].v;
+		}
+	}
+	*known = false; /* auxTemp2, egt5..8: this pretend ECU has no such variable */
+	return 0;
+}
+
+static void run_epic_ecu(int ms) {
+	for (int t = 0; t < ms; t += 5) {
+		uint32_t ids[4];
+		uint8_t req[4][8];
+		const int n = dash_state_epic_requests(dash_now_ms(), ids, req, 4);
+		for (int i = 0; i < n; i++) {
+			const int32_t h = (int32_t)((uint32_t)req[i][0] << 24 | (uint32_t)req[i][1] << 16 | (uint32_t)req[i][2] << 8 | req[i][3]);
+			for (int k = 0; k < epic_var_count(); k++) {
+				bool known;
+				const float v = fake_epic_value(epic_var_at(k)->name, &known);
+				if (epic_var_at(k)->hash != h || !known) continue;
+				uint32_t bits;
+				memcpy(&bits, &v, 4);
+				uint8_t d[8] = { req[i][0], req[i][1], req[i][2], req[i][3],
+					(uint8_t)(bits >> 24), (uint8_t)(bits >> 16), (uint8_t)(bits >> 8), (uint8_t)bits };
+				dash_state_on_frame(KLM_DEFAULT_BASE_ID, ids[i] + 0x20, d, 8, dash_now_ms());
+			}
+		}
+		run(5);
 	}
 }
 
@@ -215,8 +261,29 @@ int main(void) {
 		run(200);
 		save("speeduino_diag.ppm");
 	}
+	/* EPIC CAN mode: the pretend epicEFI above, COURSE and DIAG (variables received / missing) */
+	settings()->ecu_proto = ECU_PROTO_EPIC;
+	dash_state_set_protocol(ECU_PROTO_EPIC);
+	lv_tabview_set_active(s_tabview, PAGE_DIAG, LV_ANIM_OFF);
+	rebuild_all_grids();
+	epic_id_refresh();
+	run_epic_ecu(12000); /* long enough for the missing names to be given up on */
+	lv_tabview_set_active(s_tabview, 0, LV_ANIM_OFF);
+	update_status_bar();
+	run_epic_ecu(300);
+	save("epic_course.ppm");
+	lv_tabview_set_active(s_tabview, 3, LV_ANIM_OFF);
+	update_status_bar();
+	run_epic_ecu(300);
+	save("epic_egt.ppm");
+	lv_tabview_set_active(s_tabview, PAGE_DIAG, LV_ANIM_OFF);
+	update_status_bar();
+	run_epic_ecu(300);
+	save("epic_diag.ppm");
+
 	settings()->ecu_proto = ECU_PROTO_KLM;
 	dash_state_set_protocol(ECU_PROTO_KLM);
+	epic_id_refresh();
 	dash_state_set_demo(true);
 
 	/* round gauges model on TEMP, in the three styles, plus the "+ Jauge" chooser */

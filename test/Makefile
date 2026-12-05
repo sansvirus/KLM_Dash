@@ -24,7 +24,11 @@ test_speeduino: $(LIB)/klm_protocol.c $(LIB)/speeduino_can.c test_speeduino.c
 test_lang: $(LIB)/klm_protocol.c ../main/actions.c ../main/lang.c ../main/channels.c test_lang.c
 	$(CC) $(CFLAGS) $(INC) -I../main $^ -lm -o $@
 
-run: test_klm_protocol test_layout_actions test_settings test_speeduino test_lang
+test_epic_can: $(LIB)/klm_protocol.c $(LIB)/epic_can.c test_epic_can.c
+	$(CC) $(CFLAGS) $(INC) $^ -lm -o $@
+
+run: test_klm_protocol test_layout_actions test_settings test_speeduino test_lang test_epic_can
+	./test_epic_can
 	./test_lang
 	./test_speeduino
 	./test_klm_protocol
@@ -34,6 +38,6 @@ run: test_klm_protocol test_layout_actions test_settings test_speeduino test_lan
 
 clean:
 	rm -f test_klm_protocol test_layout_actions test_settings test_pclink
-	rm -f test_klm_protocol test_layout_actions test_settings test_speeduino
+	rm -f test_klm_protocol test_layout_actions test_settings test_speeduino test_lang test_epic_can
 
 .PHONY: all run clean

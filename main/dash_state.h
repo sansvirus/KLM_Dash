@@ -48,6 +48,17 @@ void dash_state_set_demo(bool on);
 /* ECU_PROTO_* (settings.h). Changing it clears the received state. */
 void dash_state_set_protocol(uint8_t proto);
 uint8_t dash_state_protocol(void);
+
+/* EPIC CAN (ECU_PROTO_EPIC): read requests due now (can_link sends them), ECU id, and DIAG figures. */
+int dash_state_epic_requests(uint32_t now_ms, uint32_t* ids, uint8_t (*data)[8], int max);
+void dash_state_set_epic_id(uint8_t ecu_id);
+typedef struct {
+	uint8_t ecu_id;
+	uint32_t requests, answers;
+	int answered, total;
+	const char* missing[4]; /* names that never answered, NULL-terminated */
+} epic_info_t;
+void dash_state_epic_info(epic_info_t* out);
 bool dash_state_get_demo(void);
 
 uint32_t dash_now_ms(void);
