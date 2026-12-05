@@ -40,6 +40,63 @@ bool layout_move(layout_t* l, int i, int x, int y) {
 	return true;
 }
 
+/* Same as layout_fits(), ignoring two items (the pair being swapped). */
+static bool fits_without(const layout_t* l, int a, int b, int x, int y, int w, int h) {
+	if (x < 0 || y < 0 || x + w > GRID_COLS || y + h > GRID_ROWS) {
+		return false;
+	}
+	for (int k = 0; k < l->count; k++) {
+		const layout_item_t* o = &l->items[k];
+		if (k != a && k != b && overlap(x, y, w, h, o->x, o->y, o->w, o->h)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+int layout_item_at(const layout_t* l, int x, int y) {
+	for (int k = 0; k < l->count; k++) {
+		const layout_item_t* o = &l->items[k];
+		if (x >= o->x && x < o->x + o->w && y >= o->y && y < o->y + o->h) {
+			return k;
+		}
+	}
+	return -1;
+}
+
+bool layout_swap(layout_t* l, int i, int j) {
+	if (i < 0 || j < 0 || i >= l->count || j >= l->count || i == j) {
+		return false;
+	}
+	layout_item_t* a = &l->items[i];
+	layout_item_t* b = &l->items[j];
+	/* each takes the other's top-left corner and keeps its own size */
+	const int ax = b->x, ay = b->y, bx = a->x, by = a->y;
+	if (!fits_without(l, i, j, ax, ay, a->w, a->h) || !fits_without(l, i, j, bx, by, b->w, b->h)
+		|| overlap(ax, ay, a->w, a->h, bx, by, b->w, b->h)) {
+		return false;
+	}
+	a->x = (uint8_t)ax;
+	a->y = (uint8_t)ay;
+	b->x = (uint8_t)bx;
+	b->y = (uint8_t)by;
+	return true;
+}
+
+bool layout_move_or_swap(layout_t* l, int i, int x, int y) {
+	if (i < 0 || i >= l->count) {
+		return false;
+	}
+	if (layout_move(l, i, x, y)) {
+		return true;
+	}
+	/* dropped on another tile: the one under the drop corner (kept inside the grid) */
+	const int cx = x < 0 ? 0 : (x >= GRID_COLS ? GRID_COLS - 1 : x);
+	const int cy = y < 0 ? 0 : (y >= GRID_ROWS ? GRID_ROWS - 1 : y);
+	const int j = layout_item_at(l, cx, cy);
+	return j >= 0 && j != i && layout_swap(l, i, j);
+}
+
 bool layout_resize(layout_t* l, int i, int w, int h) {
 	if (i < 0 || i >= l->count) {
 		return false;

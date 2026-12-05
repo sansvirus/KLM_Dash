@@ -48,6 +48,12 @@ bool layout_fits(const layout_t* l, int skip, int x, int y, int w, int h);
 
 /* Moves / resizes item i if the result fits; returns false and changes nothing otherwise. */
 bool layout_move(layout_t* l, int i, int x, int y);
+/* Index of the item covering cell (x, y), or -1. */
+int layout_item_at(const layout_t* l, int x, int y);
+/* Items i and j trade places (top-left corners), each keeping its size; false if either no longer fits. */
+bool layout_swap(layout_t* l, int i, int j);
+/* Drag and drop: move item i to (x, y); dropped on another item, the two trade places instead. */
+bool layout_move_or_swap(layout_t* l, int i, int x, int y);
 bool layout_resize(layout_t* l, int i, int w, int h);
 
 /* First free spot (row by row) for a w x h item. */

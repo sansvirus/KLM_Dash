@@ -67,6 +67,38 @@ static void test_sanitize(void) {
 	CHECK(l.count == 2);
 	CHECK(l.items[1].type == ITEM_GEAR);
 
+	/* drag onto another tile: the two trade places, each keeping its size */
+	{
+		layout_t g = { 0 };
+		g.items[g.count++] = item(ITEM_VALUE, 0, 0, 1, 1); /* 0: A */
+		g.items[g.count++] = item(ITEM_VALUE, 3, 2, 1, 1); /* 1: B */
+		g.items[g.count++] = item(ITEM_RPM, 0, 3, 2, 1);   /* 2: wide */
+		g.items[g.count++] = item(ITEM_VALUE, 5, 0, 1, 2); /* 3: tall */
+		CHECK(layout_item_at(&g, 3, 2) == 1 && layout_item_at(&g, 1, 3) == 2 && layout_item_at(&g, 4, 0) == -1);
+		CHECK(layout_move_or_swap(&g, 0, 4, 0)); /* free cell: a plain move */
+		CHECK(g.items[0].x == 4 && g.items[0].y == 0);
+		CHECK(layout_move_or_swap(&g, 0, 3, 2)); /* onto B: swap */
+		CHECK(g.items[0].x == 3 && g.items[0].y == 2 && g.items[1].x == 4 && g.items[1].y == 0);
+		CHECK(layout_move_or_swap(&g, 3, 3, 2)); /* tall onto A: tall to (3,2), A to (5,0) */
+		CHECK(g.items[3].x == 3 && g.items[3].y == 2 && g.items[0].x == 5 && g.items[0].y == 0);
+		/* the wide one onto a 1x1 at the right edge: it would stick out of the grid, refused */
+		layout_t before = g;
+		CHECK(!layout_move_or_swap(&g, 2, 5, 0));
+		CHECK(memcmp(&before, &g, sizeof(g)) == 0);
+		/* a swap that would overlap a third tile is refused too */
+		layout_t h3 = { 0 };
+		h3.items[h3.count++] = item(ITEM_RPM, 0, 0, 2, 1);   /* 0: wide */
+		h3.items[h3.count++] = item(ITEM_VALUE, 3, 0, 1, 1); /* 1: small */
+		h3.items[h3.count++] = item(ITEM_VALUE, 4, 0, 1, 1); /* 2: right of it */
+		before = h3;
+		CHECK(!layout_move_or_swap(&h3, 0, 3, 0));
+		CHECK(memcmp(&before, &h3, sizeof(h3)) == 0);
+		CHECK(!layout_swap(&h3, 0, 0) && !layout_swap(&h3, 0, 7));
+		layout_t copy = g;
+		layout_sanitize(&copy);
+		CHECK(copy.count == g.count); /* nothing overlaps after the swaps */
+	}
+
 	/* round gauges: a dial fits one cell, the round rev counter needs 2 x 2 */
 	uint8_t w, h;
 	layout_min_size(ITEM_DIAL, &w, &h);

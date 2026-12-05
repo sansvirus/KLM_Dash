@@ -1659,10 +1659,11 @@ static void item_event_cb(lv_event_t* e) {
 	}
 	case LV_EVENT_RELEASED:
 		if (s_dragged) {
-			/* snap to the nearest cell; refused (overlap / outside) = back where it was */
+			/* snap to the nearest cell; dropped on another tile, the two trade places;
+			   refused (no room, outside) = back where it was */
 			const float fx = (float)(cell_px_x(it->x) + s_drag_dx - PAD) / (CELL_W + GRID_GAP);
 			const float fy = (float)(cell_px_y(it->y) + s_drag_dy - GRID_Y) / (CELL_H + GRID_GAP);
-			if (layout_move(l, i, (int)lroundf(fx), (int)lroundf(fy))) {
+			if (layout_move_or_swap(l, i, (int)lroundf(fx), (int)lroundf(fy))) {
 				settings_save(settings());
 			}
 			lv_async_call(rebuild_async, (void*)(uintptr_t)p);
