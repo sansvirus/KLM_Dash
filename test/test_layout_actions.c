@@ -66,6 +66,22 @@ static void test_sanitize(void) {
 	layout_sanitize(&l);
 	CHECK(l.count == 2);
 	CHECK(l.items[1].type == ITEM_GEAR);
+
+	/* round gauges: a dial fits one cell, the round rev counter needs 2 x 2 */
+	uint8_t w, h;
+	layout_min_size(ITEM_DIAL, &w, &h);
+	CHECK(w == 1 && h == 1);
+	layout_min_size(ITEM_TACH, &w, &h);
+	CHECK(w == 2 && h == 2);
+	layout_t r = { 0 };
+	r.items[r.count++] = item(ITEM_TACH, 2, 0, 2, 4);
+	r.items[r.count++] = item(ITEM_DIAL, 0, 0, 1, 2);
+	r.items[r.count++] = item(ITEM_TACH, 4, 0, 2, 1); /* too low: dropped */
+	r.items[r.count++] = item(ITEM_TACH + 1, 5, 3, 1, 1); /* unknown type: dropped */
+	layout_sanitize(&r);
+	CHECK(r.count == 2 && r.items[0].type == ITEM_TACH && r.items[1].type == ITEM_DIAL);
+	CHECK(!layout_resize(&r, 0, 2, 1));
+	CHECK(layout_resize(&r, 0, 2, 3));
 }
 
 /* Firmware whitelist, isKlmDashButtonBoxCommandAllowed() in can_dash_klm.cpp */

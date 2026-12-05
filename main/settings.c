@@ -187,6 +187,31 @@ void settings_default_page(dash_settings_t* s, int page) {
 	}
 }
 
+void settings_preset_gauges(dash_settings_t* s, int page) {
+	if (page < 0 || page >= USER_PAGES) {
+		return;
+	}
+	layout_t* l = &s->pages[page];
+	memset(l, 0, sizeof(*l));
+	/* round rev counter in the middle, two round gauges and two tiles on each side */
+	l->items[l->count++] = (layout_item_t){ .type = ITEM_TACH, .x = 2, .y = 0, .w = 2, .h = 4, .alarm_lo = NAN, .alarm_hi = NAN };
+	static const uint8_t dials[4] = { CH_VBATT, CH_FUEL_PRESS, CH_OIL_PRESS, CH_MAP };
+	static const uint8_t dial_x[4] = { 0, 1, 4, 5 };
+	for (int i = 0; i < 4; i++) {
+		layout_item_t it = settings_value_item(dials[i], dial_x[i], 0, 1, 2);
+		it.type = ITEM_DIAL;
+		l->items[l->count++] = it;
+	}
+	static const uint8_t ch[8] = {
+		CH_T_IAT, CH_ETHANOL, CH_LAMBDA1, CH_LAMBDA_TARGET,
+		CH_EGT_MAX, CH_T_FUEL, CH_TIMING, CH_T_CLT,
+	};
+	static const uint8_t tile_x[4] = { 0, 1, 4, 5 };
+	for (int i = 0; i < 8; i++) {
+		l->items[l->count++] = settings_value_item(ch[i], tile_x[i % 4], 2 + i / 4, 1, 1);
+	}
+}
+
 void settings_default_bar(dash_settings_t* s) {
 	/* the v2 bar: LAUNCH, ALS, TC, TC preset, MAP 2, PIT */
 	static const uint16_t bar[BAR_SLOTS] = { 1, 2, 3, 8, 4, 5 };
@@ -301,7 +326,7 @@ static void validate(dash_settings_t* s) {
 		layout_sanitize(&s->pages[p]);
 		for (int i = 0; i < s->pages[p].count; i++) {
 			layout_item_t* it = &s->pages[p].items[i];
-			if (it->type == ITEM_VALUE && it->id >= CH_COUNT) {
+			if ((it->type == ITEM_VALUE || it->type == ITEM_DIAL) && it->id >= CH_COUNT) {
 				it->id = CH_RPM;
 			}
 			if (it->type == ITEM_BUTTON && !action_get(it->id)) {
@@ -315,7 +340,7 @@ static void validate(dash_settings_t* s) {
 			}
 		}
 	}
-	if (s->flat_style > 1) {
+	if (s->flat_style > STYLE_DARK) {
 		s->flat_style = 0;
 	}
 	if (s->ecu_proto > ECU_PROTO_SPEEDUINO) {

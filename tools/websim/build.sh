@@ -15,7 +15,7 @@ for variant in 800 1024; do
 	python3 -m ziglang cc -target wasm32-wasi -mexec-model=reactor -O2 -w $DEFS -DLV_CONF_INCLUDE_SIMPLE \
 		-I "$HERE/stub" -I "$OUT/lvgl" -I "$ROOT/main" -I "$ROOT/components/klm_protocol/include" -I "$ROOT/test/stubs" \
 		"$HERE/websim.c" "$ROOT"/main/actions.c "$ROOT"/main/settings.c "$ROOT"/main/dash_state.c \
-		"$ROOT"/main/channels.c "$ROOT"/main/layout.c "$ROOT"/main/boot_logo.c \
+		"$ROOT"/main/channels.c "$ROOT"/main/layout.c "$ROOT"/main/boot_logo.c "$ROOT"/main/fonts/*.c \
 		"$ROOT"/components/klm_protocol/klm_protocol.c "$ROOT"/components/klm_protocol/speeduino_can.c $LVGL_SRC \
 		-s -Wl,-z,stack-size=1048576 -lm -o "$OUT/klm_dash_$variant.wasm"
 	echo "built $OUT/klm_dash_$variant.wasm ($(wc -c < "$OUT/klm_dash_$variant.wasm") bytes)"

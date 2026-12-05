@@ -19,14 +19,17 @@ typedef enum {
 	ITEM_GEAR = 3,   /* gear + speed */
 	ITEM_BUTTON = 4, /* an action (actions.h) */
 	ITEM_STATUS = 5, /* an on/off indicator (actions.h, indicator_t) */
+	ITEM_DIAL = 6,   /* round needle gauge of a channel, with alarm zones (alarm_lo / alarm_hi) */
+	ITEM_TACH = 7,   /* round rev counter with speed and gear in the middle */
 } item_type_t;
+#define ITEM_TYPE_LAST ITEM_TACH
 
 typedef struct {
 	uint8_t type;   /* item_type_t */
 	uint8_t x, y;   /* top-left cell */
 	uint8_t w, h;   /* size in cells */
 	uint8_t led;    /* VALUE: indicator id shown as a dot in the corner (actions.h), 0 = none. Was a spare byte: older layouts read 0 */
-	uint16_t id;    /* channel id (VALUE), action id (BUTTON) or indicator id (STATUS) */
+	uint16_t id;    /* channel id (VALUE, DIAL), action id (BUTTON) or indicator id (STATUS) */
 	float alarm_lo; /* VALUE: NAN = off */
 	float alarm_hi;
 	char label[LAYOUT_LABEL_LEN]; /* custom text, "" = the channel / action name */

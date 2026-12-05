@@ -399,6 +399,212 @@ static void chooser_create(lv_obj_t* parent, int w, int h, uint8_t kind, uint16_
 	chooser_fill();
 }
 
+/* ------------------------------------------------------------------ round gauges (DIAL, TACH) */
+
+/*
+ * The look of the epicEFI TunerStudio dash: black disc, grey halo around a black hub, white ticks,
+ * a needle that only covers the outer ring (the hub stays free for the number), red zones on the
+ * rim. One object draws ring + ticks + zones + numbers in its draw event (no per-tick objects); the
+ * needle is an lv_line child, so a move only redraws its own box.
+ */
+typedef struct {
+	lv_obj_t* disc;        /* black circle; its draw event paints the dial */
+	lv_obj_t* needle;
+	lv_point_precise_t pts[2];
+	lv_obj_t *value, *title;
+	lv_obj_t* gear_box;    /* TACH */
+	lv_obj_t* dots[10];    /* TACH: shift lights above the dial, if there is room */
+	int ndots;
+	lv_obj_t* rpm_text;    /* TACH: digital rpm under the dial, if there is room */
+	uint8_t channel;       /* DIAL */
+	bool tach;
+	float lo, hi;          /* scale, display units (TACH: thousands of rpm) */
+	float zone_lo, zone_hi; /* red zones, display units, NAN = none */
+	float alarm_lo, alarm_hi; /* DIAL: stored units */
+	int16_t start, sweep;  /* degrees, 0 = 3 o'clock, clockwise */
+	int16_t r;             /* disc radius */
+	int16_t needle_deci;   /* last needle angle, 0.1 degree, -32768 = none */
+	int8_t dot_lit;        /* -1 unknown */
+	uint32_t value_cache, border_cache, dot_cache;
+	int32_t rpm_max;       /* TACH: scale top, rpm */
+	int32_t rpm_limit;
+} gauge_t;
+
+#define RING_CACHE 8
+typedef struct {
+	uint16_t d;
+	lv_image_dsc_t dsc;
+} ring_t;
+static ring_t s_ring[RING_CACHE];
+static int s_ring_count;
+
+/* Grey halo around a black hub as an A8 image (drawn white), eased and dithered like the sheen. */
+static const lv_image_dsc_t* ring_get(int d) {
+	for (int i = 0; i < s_ring_count; i++) {
+		if (s_ring[i].d == d) {
+			return &s_ring[i].dsc;
+		}
+	}
+	if (s_ring_count >= RING_CACHE || d < 16) {
+		return NULL;
+	}
+	uint8_t* px = malloc((size_t)d * (size_t)d);
+	if (!px) {
+		return NULL;
+	}
+	const float r0 = (float)d / 2.0f;
+	for (int y = 0; y < d; y++) {
+		for (int x = 0; x < d; x++) {
+			const float dx = (float)x + 0.5f - r0, dy = (float)y + 0.5f - r0;
+			const float dist = sqrtf(dx * dx + dy * dy);
+			const float r = dist / r0;
+			float cover = r0 - dist; /* anti-aliased outer edge */
+			cover = cover < 0.0f ? 0.0f : (cover > 1.0f ? 1.0f : cover);
+			const float k = (r - 0.62f) / 0.21f;
+			float a = 74.0f * expf(-k * k); /* halo peak, about 30 % white */
+			float hub = (r - 0.33f) / 0.10f; /* black hub, soft edge */
+			hub = hub < 0.0f ? 0.0f : (hub > 1.0f ? 1.0f : hub);
+			a *= hub * hub * (3.0f - 2.0f * hub);
+			const float amp = SHEEN_DITHER * (a < SHEEN_DITHER ? a / SHEEN_DITHER : 1.0f);
+			float v = (a + ((BAYER4[y & 3][x & 3] + 0.5f) / 16.0f - 0.5f) * amp) * cover;
+			px[y * d + x] = (uint8_t)(v < 0.0f ? 0.0f : (v > 255.0f ? 255.0f : v + 0.5f));
+		}
+	}
+	ring_t* c = &s_ring[s_ring_count++];
+	c->d = (uint16_t)d;
+	memset(&c->dsc, 0, sizeof(c->dsc));
+	c->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+	c->dsc.header.cf = LV_COLOR_FORMAT_A8;
+	c->dsc.header.w = (uint32_t)d;
+	c->dsc.header.h = (uint32_t)d;
+	c->dsc.header.stride = (uint32_t)d;
+	c->dsc.data_size = (uint32_t)(d * d);
+	c->dsc.data = px;
+	return &c->dsc;
+}
+
+static float gauge_angle(const gauge_t* g, float v) {
+	float f = (g->hi > g->lo && !isnan(v)) ? (v - g->lo) / (g->hi - g->lo) : 0.0f;
+	f = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f);
+	return (float)g->start + f * (float)g->sweep;
+}
+
+static void polar(float cx, float cy, float r, float deg, lv_value_precise_t* x, lv_value_precise_t* y) {
+	const float a = deg * 3.14159265f / 180.0f;
+	*x = (lv_value_precise_t)(cx + r * cosf(a));
+	*y = (lv_value_precise_t)(cy + r * sinf(a));
+}
+
+static void gauge_zone(lv_layer_t* layer, const gauge_t* g, float cx, float cy, float from, float to, int width) {
+	if (isnan(from) || isnan(to) || to <= from) {
+		return;
+	}
+	lv_draw_arc_dsc_t ad;
+	lv_draw_arc_dsc_init(&ad);
+	ad.center.x = (int32_t)cx;
+	ad.center.y = (int32_t)cy;
+	ad.radius = (uint16_t)(g->r * 0.96f);
+	ad.width = width;
+	ad.color = HEX(0xFF3B30);
+	ad.start_angle = (lv_value_precise_t)gauge_angle(g, from);
+	ad.end_angle = (lv_value_precise_t)gauge_angle(g, to);
+	lv_draw_arc(layer, &ad);
+}
+
+static void gauge_draw_cb(lv_event_t* e) {
+	const gauge_t* g = lv_event_get_user_data(e);
+	lv_layer_t* layer = lv_event_get_layer(e);
+	lv_area_t a;
+	lv_obj_get_coords(g->disc, &a);
+	const float cx = (float)(a.x1 + a.x2 + 1) / 2.0f, cy = (float)(a.y1 + a.y2 + 1) / 2.0f;
+	const float R = (float)g->r;
+
+	const lv_image_dsc_t* ring = ring_get(2 * g->r);
+	if (ring) {
+		lv_draw_image_dsc_t id;
+		lv_draw_image_dsc_init(&id);
+		id.src = ring;
+		id.recolor = HEX(0xFFFFFF);
+		id.recolor_opa = LV_OPA_COVER;
+		lv_area_t ia = { (int32_t)(cx - R), (int32_t)(cy - R), (int32_t)(cx - R) + 2 * g->r - 1, (int32_t)(cy - R) + 2 * g->r - 1 };
+		lv_draw_image(layer, &id, &ia);
+	}
+	gauge_zone(layer, g, cx, cy, g->lo, g->zone_lo, g->tach ? 7 : 4);
+	gauge_zone(layer, g, cx, cy, g->zone_hi, g->hi, g->tach ? 7 : 4);
+
+	/* ticks: TACH every 1000 rpm (major) and 200 (minor); DIAL 4 intervals of 5 */
+	const int majors = g->tach ? (int)lroundf(g->hi - g->lo) : 4;
+	const int minors = 5;
+	lv_draw_line_dsc_t ld;
+	lv_draw_line_dsc_init(&ld);
+	ld.color = HEX(0xFFFFFF);
+	for (int i = 0; i <= majors * minors; i++) {
+		const bool major = i % minors == 0;
+		if (!g->tach && !major) {
+			continue; /* small dials: majors only, as on the original */
+		}
+		const float deg = (float)g->start + (float)g->sweep * (float)i / (float)(majors * minors);
+		const float r1 = R * (g->tach ? 0.92f : 0.90f), r0 = r1 - R * (major ? (g->tach ? 0.10f : 0.12f) : 0.05f);
+		ld.width = major ? (g->tach ? 4 : 3) : 2;
+		polar(cx, cy, r0, deg, &ld.p1.x, &ld.p1.y);
+		polar(cx, cy, r1, deg, &ld.p2.x, &ld.p2.y);
+		lv_draw_line(layer, &ld);
+	}
+	if (g->tach) {
+		lv_draw_label_dsc_t td;
+		lv_draw_label_dsc_init(&td);
+		td.font = R >= 150 ? &font_sharetech_40 : &font_sharetech_30;
+		td.color = HEX(0xFFFFFF);
+		td.align = LV_TEXT_ALIGN_CENTER;
+		const int32_t fh = lv_font_get_line_height(td.font);
+		char buf[4];
+		for (int i = 0; i <= majors; i++) {
+			const float deg = (float)g->start + (float)g->sweep * (float)i / (float)majors;
+			lv_value_precise_t x, y;
+			polar(cx, cy, R * 0.68f, deg, &x, &y);
+			snprintf(buf, sizeof(buf), "%d", (int)g->lo + i);
+			td.text = buf;
+			td.text_local = 1;
+			lv_area_t ta = { (int32_t)x - 30, (int32_t)y - fh / 2, (int32_t)x + 30, (int32_t)y + fh / 2 };
+			lv_draw_label(layer, &td, &ta);
+		}
+	}
+}
+
+/* Needle on the outer ring, from 45 % (TACH) / 56 % (DIAL) of the radius to the ticks: the hub stays readable. */
+static void gauge_needle(gauge_t* g, float v) {
+	const float deg = gauge_angle(g, v);
+	const int16_t deci = (int16_t)lroundf(deg * 10.0f);
+	if (abs(deci - g->needle_deci) < 5 && g->needle_deci != -32768) {
+		return; /* under half a degree: not worth a redraw */
+	}
+	g->needle_deci = deci;
+	/* line points are relative to the disc's content box, inside its border */
+	const float c = (float)g->r - (float)lv_obj_get_style_border_width(g->disc, 0);
+	polar(c, c, c * (g->tach ? 0.45f : 0.56f), deg, &g->pts[0].x, &g->pts[0].y);
+	polar(c, c, c * 0.93f, deg, &g->pts[1].x, &g->pts[1].y);
+	lv_line_set_points(g->needle, g->pts, 2);
+}
+
+static lv_obj_t* gauge_disc(lv_obj_t* parent, gauge_t* g, int d) {
+	g->r = (int16_t)(d / 2);
+	g->disc = box(parent, C_BG, LV_RADIUS_CIRCLE);
+	lv_obj_set_size(g->disc, 2 * g->r, 2 * g->r);
+	lv_obj_set_style_pad_all(g->disc, 0, 0);
+	lv_obj_add_event_cb(g->disc, gauge_draw_cb, LV_EVENT_DRAW_MAIN_END, g);
+	g->needle = lv_line_create(g->disc);
+	lv_obj_set_pos(g->needle, 0, 0);
+	lv_obj_set_size(g->needle, 2 * g->r, 2 * g->r);
+	lv_obj_set_style_line_color(g->needle, HEX(0xFFFFFF), 0);
+	lv_obj_set_style_line_width(g->needle, g->tach ? 5 : 3, 0);
+	lv_obj_set_style_line_rounded(g->needle, true, 0);
+	g->needle_deci = -32768;
+	g->value_cache = g->border_cache = g->dot_cache = 0;
+	g->dot_lit = -1;
+	return g->disc;
+}
+
+
 /* ------------------------------------------------------------------ grid items */
 
 typedef struct {
@@ -409,7 +615,8 @@ typedef struct {
 	bool rpm_show_limit;
 	uint32_t rpm_color_cache;
 	int32_t rpm_range;
-	lv_obj_t *gear, *speed;      /* ITEM_GEAR */
+	lv_obj_t *gear, *speed;      /* ITEM_GEAR, ITEM_TACH */
+	gauge_t gauge;               /* ITEM_DIAL, ITEM_TACH */
 	action_btn_t btn;            /* ITEM_BUTTON */
 	lv_obj_t* status;            /* ITEM_STATUS label */
 	uint16_t status_id;
@@ -487,6 +694,11 @@ static void build_gear(lv_obj_t* parent, item_view_t* v, int w, int h) {
 }
 
 static const lv_font_t* value_font(int gw, int gh) {
+	if (dark_on()) {
+		if (gh >= 2) return &font_sharetech_56;
+		if (gw >= 2) return BIG_CELLS ? &font_sharetech_56 : &font_sharetech_40;
+		return BIG_CELLS ? &font_sharetech_40 : &font_sharetech_30;
+	}
 	if (gh >= 2) return &lv_font_montserrat_48;
 	if (gw >= 2) return BIG_CELLS ? &lv_font_montserrat_48 : &lv_font_montserrat_36;
 	return BIG_CELLS ? &lv_font_montserrat_36 : &lv_font_montserrat_28;
@@ -551,6 +763,184 @@ static void update_led(item_view_t* v) {
 	lv_obj_set_style_outline_opa(v->led, on ? LV_OPA_40 : LV_OPA_TRANSP, 0);
 }
 
+
+/* DIAL: one channel, its range, red zones from the item's alarms, title and value in the hub. */
+static void build_dial(lv_obj_t* parent, item_view_t* v, const layout_item_t* it, int w, int h) {
+	gauge_t* g = &v->gauge;
+	memset(g, 0, sizeof(*g));
+	g->channel = (uint8_t)it->id;
+	const channel_t* c = channel_get(g->channel);
+	g->lo = c->min;
+	g->hi = c->max;
+	g->alarm_lo = it->alarm_lo;
+	g->alarm_hi = it->alarm_hi;
+	g->zone_lo = isnan(it->alarm_lo) ? NAN : channel_to_display(g->channel, it->alarm_lo);
+	g->zone_hi = isnan(it->alarm_hi) ? NAN : channel_to_display(g->channel, it->alarm_hi);
+	g->start = 120; /* gap at the bottom, as on the original */
+	g->sweep = 300;
+	v->root = box(parent, C_BG, 0);
+	lv_obj_set_size(v->root, w, h);
+	lv_obj_set_style_bg_opa(v->root, LV_OPA_TRANSP, 0);
+	/* a tall cell (1 x 2) puts the title under the disc, a square one inside, in the gap at the bottom */
+	const lv_font_t* tf = w >= 150 ? &font_sharetech_22 : &font_sharetech_16;
+	const int th = lv_font_get_line_height(tf);
+	const bool below = h - (w - 2) >= th + 6;
+	const int d = below ? w - 2 : (w < h ? w : h) - 2;
+	lv_obj_t* disc = gauge_disc(v->root, g, d);
+	if (below) {
+		lv_obj_align(disc, LV_ALIGN_TOP_MID, 0, (h - d - th - 4) / 2);
+	} else {
+		lv_obj_center(disc);
+	}
+	const int R = g->r;
+	const lv_font_t* vf = R >= 72 ? &font_sharetech_40 : R >= 52 ? &font_sharetech_30 : &font_sharetech_22;
+	g->value = label(disc, vf, C_TEXT, "--");
+	lv_obj_align(g->value, LV_ALIGN_CENTER, 0, -(int32_t)(R * 0.04f));
+	/* unit under the value, title alone in the gap at the bottom (one line, cut with dots) */
+	const char* unit = strcmp(c->unit, "C") == 0 ? "\xC2\xB0" "C" : c->unit;
+	if (unit[0]) {
+		lv_obj_t* u = label(disc, &font_sharetech_16, C_DARK_TITLE, unit);
+		lv_obj_align_to(u, g->value, LV_ALIGN_OUT_BOTTOM_MID, 0, -2);
+	}
+	g->title = label(below ? v->root : disc, tf, C_DARK_TITLE, it->label[0] ? it->label : c->name);
+	lv_obj_set_size(g->title, below ? w : (int32_t)(R * 1.0f), th);
+	lv_obj_set_style_text_align(g->title, LV_TEXT_ALIGN_CENTER, 0);
+	lv_label_set_long_mode(g->title, LV_LABEL_LONG_DOT);
+	if (below) {
+		lv_obj_align_to(g->title, disc, LV_ALIGN_OUT_BOTTOM_MID, 0, 4);
+	} else {
+		lv_obj_align(g->title, LV_ALIGN_CENTER, 0, (int32_t)(R * 0.70f));
+	}
+	lv_obj_set_style_border_width(disc, 2, 0);
+	lv_obj_set_style_border_color(disc, C_BG, 0);
+}
+
+static void update_dial(item_view_t* v, bool slow) {
+	gauge_t* g = &v->gauge;
+	const float vb = channel_base(g->channel)->get(&s_snap.ecu);
+	const float val = channel_to_display(g->channel, vb);
+	gauge_needle(g, val);
+	if (!slow) {
+		return;
+	}
+	char buf[24];
+	fmt_value(buf, sizeof(buf), channel_get(g->channel)->fmt, val);
+	set_text(g->value, buf);
+	tile_t probe = { .channel = g->channel, .alarm_lo = g->alarm_lo, .alarm_hi = g->alarm_hi };
+	const bool alarm = tile_alarm(&probe, vb);
+	set_fg(g->value, &g->value_cache, alarm ? (FLASH_SLOW ? HEX(0xFF3B30) : C_TEXT)
+		: (isnan(val) || !s_snap.ecu_link_ok ? C_SUBTLE : C_TEXT));
+	set_border(g->disc, &g->border_cache, alarm && FLASH_SLOW ? C_ALARM_BORDER : C_BG);
+}
+
+static void tach_range(gauge_t* g, float limit) {
+	const int32_t lim = (isnan(limit) || limit < 1000) ? 7000 : (int32_t)limit;
+	int k = (lim + 999) / 1000 + 1; /* one thousand above the limiter */
+	k = k < 6 ? 6 : (k > 12 ? 12 : k);
+	if (lim == g->rpm_limit && k * 1000 == g->rpm_max) {
+		return;
+	}
+	g->rpm_limit = lim;
+	g->rpm_max = k * 1000;
+	g->lo = 0;
+	g->hi = (float)k;
+	g->zone_hi = (float)lim / 1000.0f;
+	g->needle_deci = -32768;
+	lv_obj_invalidate(g->disc);
+}
+
+static void build_tach(lv_obj_t* parent, item_view_t* v, int w, int h) {
+	gauge_t* g = &v->gauge;
+	memset(g, 0, sizeof(*g));
+	g->tach = true;
+	g->zone_lo = NAN;
+	g->start = 90; /* 0 at 6 o'clock, clockwise to 3 o'clock, as on the original */
+	g->sweep = 270;
+	v->root = box(parent, C_BG, 0);
+	lv_obj_set_size(v->root, w, h);
+	lv_obj_set_style_bg_opa(v->root, LV_OPA_TRANSP, 0);
+	const int d = (w < h ? w : h) - 2;
+	lv_obj_t* disc = gauge_disc(v->root, g, d);
+	lv_obj_set_style_border_width(disc, 3, 0);
+	lv_obj_set_style_border_color(disc, HEX(0xFFFFFF), 0);
+	const int spare = h - d; /* tall tiles: shift lights above, digital rpm below */
+	const int top = spare >= 70 ? 34 : 0;
+	lv_obj_align(disc, LV_ALIGN_TOP_MID, 0, top + (spare - top - (spare >= 70 ? 34 : 0)) / 2);
+	const int R = g->r;
+	g->value = label(disc, R >= 150 ? &font_sharetech_80 : &font_sharetech_56, C_TEXT, "--");
+	lv_obj_align(g->value, LV_ALIGN_CENTER, 0, -(int32_t)(R * 0.04f));
+	lv_obj_t* kmh = label(disc, &font_sharetech_16, C_DARK_TITLE, "km/h");
+	lv_obj_align_to(kmh, g->value, LV_ALIGN_OUT_BOTTOM_MID, 0, -4);
+	lv_obj_t* x1000 = label(disc, &font_sharetech_16, C_DARK_TITLE, "RPM\nx1000");
+	lv_obj_set_style_text_align(x1000, LV_TEXT_ALIGN_LEFT, 0);
+	lv_obj_align(x1000, LV_ALIGN_CENTER, (int32_t)(R * 0.50f), (int32_t)(R * 0.22f));
+	g->gear_box = box(disc, HEX(0x000000), 8);
+	lv_obj_set_size(g->gear_box, (int32_t)(R * 0.40f), (int32_t)(R * 0.40f));
+	lv_obj_set_style_border_width(g->gear_box, 2, 0);
+	lv_obj_set_style_border_color(g->gear_box, HEX(0x3A3A3A), 0);
+	lv_obj_align(g->gear_box, LV_ALIGN_CENTER, (int32_t)(R * 0.40f), (int32_t)(R * 0.58f));
+	v->gear = label(g->gear_box, R >= 150 ? &font_sharetech_56 : &font_sharetech_40, C_TEXT, "N");
+	lv_obj_center(v->gear);
+	g->ndots = 0;
+	if (top) {
+		const int n = 10, dd = 22, gap = (w - n * dd) / (n + 1);
+		for (int i = 0; i < n; i++) {
+			lv_obj_t* dot = box(v->root, HEX(0x1A1A1A), LV_RADIUS_CIRCLE);
+			lv_obj_set_size(dot, dd, dd);
+			lv_obj_set_pos(dot, gap + i * (dd + gap), 4);
+			g->dots[g->ndots++] = dot;
+		}
+	}
+	g->rpm_text = NULL;
+	if (spare >= 70) {
+		g->rpm_text = label(v->root, &font_sharetech_30, C_DARK_TITLE, "");
+		lv_obj_align(g->rpm_text, LV_ALIGN_BOTTOM_MID, 0, 0);
+	}
+	tach_range(g, NAN);
+}
+
+static const char* gear_text(int8_t gear);
+
+static void update_tach(item_view_t* v, bool slow) {
+	gauge_t* g = &v->gauge;
+	const klm_ecu_state_t* e = &s_snap.ecu;
+	tach_range(g, e->rev_limit_rpm);
+	const float rpm = isnan(e->rpm) ? 0 : e->rpm;
+	gauge_needle(g, rpm / 1000.0f);
+	const bool shift = e->shift_light || e->cut_active;
+	/* rim and shift lights flash red at 5 Hz at the shift point / limiter */
+	set_border(g->disc, &g->border_cache, shift && FLASH_FAST ? C_RPM_SHIFT : HEX(0xFFFFFF));
+	if (g->ndots) {
+		/* 10 lights over the last 2000 rpm before the limiter: 4 green, 3 amber, 3 red */
+		int lit = (int)((rpm - (float)(g->rpm_limit - 2000)) / 200.0f);
+		lit = lit < 0 ? 0 : (lit > g->ndots ? g->ndots : lit);
+		if (shift) lit = FLASH_FAST ? g->ndots : 0;
+		const uint32_t key = (uint32_t)lit | (shift ? 0x100u : 0u);
+		if (key != g->dot_cache || g->dot_lit < 0) {
+			g->dot_cache = key;
+			g->dot_lit = (int8_t)lit;
+			for (int i = 0; i < g->ndots; i++) {
+				const lv_color_t on = shift ? C_RPM_SHIFT : i < 4 ? HEX(0x1D9E75) : i < 7 ? HEX(0xEF9F27) : C_RPM_SHIFT;
+				lv_obj_set_style_bg_color(g->dots[i], i < lit ? on : HEX(0x1A1A1A), 0);
+			}
+		}
+	}
+	if (!slow) {
+		return;
+	}
+	char buf[16];
+	fmt_value(buf, sizeof(buf), "%.0f", e->speed_kph);
+	set_text(g->value, buf);
+	set_fg(g->value, &g->value_cache, isnan(e->speed_kph) || !s_snap.ecu_link_ok ? C_SUBTLE : C_TEXT);
+	set_text(v->gear, gear_text(e->gear));
+	if (g->rpm_text) {
+		fmt_value(buf, sizeof(buf), "%.0f", isnan(e->rpm) ? NAN : roundf(e->rpm / 10) * 10);
+		char line[32];
+		snprintf(line, sizeof(line), "%s tr/min", buf);
+		set_text(g->rpm_text, line);
+	}
+}
+
 static void update_grid(int p, bool slow);
 
 static void rebuild_grid(int p) {
@@ -578,6 +968,12 @@ static void rebuild_grid(int p) {
 		case ITEM_STATUS:
 			build_status(g->page, v, it, w, h);
 			break;
+		case ITEM_DIAL:
+			build_dial(g->page, v, it, w, h);
+			break;
+		case ITEM_TACH:
+			build_tach(g->page, v, w, h);
+			break;
 		case ITEM_BUTTON:
 			action_btn_create(&v->btn, g->page, w, h, it->h >= 2 || it->w >= 2);
 			action_btn_bind(&v->btn, it->id, it->label);
@@ -588,6 +984,9 @@ static void rebuild_grid(int p) {
 			tile_bind(&v->tile, (uint8_t)it->id, it->alarm_lo, it->alarm_hi);
 			if (it->label[0]) {
 				lv_label_set_text(v->tile.title, it->label);
+			}
+			if (dark_on()) {
+				tile_dark_layout(&v->tile, BIG_CELLS || it->h >= 2);
 			}
 			v->root = v->tile.box;
 			if (indicator_get(it->led)) {
@@ -698,6 +1097,14 @@ static void update_grid(int p, bool slow) {
 			update_rpm(v, slow);
 			continue;
 		}
+		if (v->type == ITEM_TACH) {
+			update_tach(v, slow);
+			continue;
+		}
+		if (v->type == ITEM_DIAL) {
+			update_dial(v, slow);
+			continue;
+		}
 		if (!slow) {
 			continue;
 		}
@@ -738,7 +1145,9 @@ static lv_obj_t *s_kb_layer, *s_kb_ta;
 static const char* panel_default_name(void) {
 	const layout_item_t* it = &s_panel_item;
 	switch (it->type) {
-	case ITEM_VALUE: return channel_get((uint8_t)it->id)->name;
+	case ITEM_VALUE:
+	case ITEM_DIAL: return channel_get((uint8_t)it->id)->name;
+	case ITEM_TACH: return "Compte-tours rond";
 	case ITEM_BUTTON: {
 		const action_t* a = action_get(it->id);
 		return a ? a->name : "-- vide --";
@@ -756,7 +1165,7 @@ static void panel_refresh(void) {
 	char buf[64];
 	const layout_item_t* it = &s_panel_item;
 	lv_label_set_text(s_panel_name, panel_default_name());
-	if (it->type == ITEM_VALUE) {
+	if (it->type == ITEM_VALUE || it->type == ITEM_DIAL) {
 		const channel_t* c = channel_get((uint8_t)it->id);
 		lv_obj_set_style_text_color(s_panel_name, HEX(CAT[c->cat].title), 0);
 		fmt_value(buf, sizeof(buf), c->fmt, channel_to_display((uint8_t)it->id, it->alarm_hi));
@@ -781,7 +1190,7 @@ static void panel_refresh(void) {
 }
 
 static void panel_chooser_changed(void) {
-	if (s_panel_item.type == ITEM_VALUE) {
+	if (s_panel_item.type == ITEM_VALUE || s_panel_item.type == ITEM_DIAL) {
 		const channel_t* c = channel_get((uint8_t)s_ch.selected);
 		s_panel_item.id = s_ch.selected;
 		s_panel_item.alarm_lo = c->alarm_lo;
@@ -983,7 +1392,8 @@ static void build_panel(const char* title) {
 	s_panel_left = s_panel_led = s_panel_led_btn = NULL;
 	s_panel_led_mode = false;
 
-	const bool choose = s_panel_item.type == ITEM_VALUE || s_panel_item.type == ITEM_BUTTON || s_panel_item.type == ITEM_STATUS;
+	const bool choose = s_panel_item.type == ITEM_VALUE || s_panel_item.type == ITEM_DIAL
+		|| s_panel_item.type == ITEM_BUTTON || s_panel_item.type == ITEM_STATUS;
 	if (choose) {
 		lv_obj_t* left = lv_obj_create(panel);
 		lv_obj_set_size(left, PANEL_LEFT_W, inner_h);
@@ -1043,6 +1453,9 @@ static void build_panel(const char* title) {
 		lv_label_set_long_mode(s_panel_led, LV_LABEL_LONG_DOT);
 		s_panel_led_btn = pill_button(lr, "Voyant", 110, 42, HEX(0x042C53));
 		lv_obj_add_event_cb(s_panel_led_btn, panel_led_mode_cb, LV_EVENT_CLICKED, NULL);
+	}
+	if (s_panel_item.type == ITEM_VALUE || s_panel_item.type == ITEM_DIAL) {
+		/* a dial draws its alarms as red zones on the rim */
 
 		static const char* titles[2] = { "Al. basse", "Al. haute" };
 		for (int high = 1; high >= 0; high--) {
@@ -1078,7 +1491,8 @@ static void open_item_panel(int index) {
 	s_panel_item = l->items[index];
 	build_panel(s_panel_item.type == ITEM_BUTTON ? "Bouton"
 		: s_panel_item.type == ITEM_VALUE ? "Valeur"
-		: s_panel_item.type == ITEM_STATUS ? "Etat (voyant)" : "Tuile");
+		: s_panel_item.type == ITEM_DIAL ? "Cadran rond (zones rouges = alarmes)"
+		: s_panel_item.type == ITEM_TACH ? "Compte-tours rond" : s_panel_item.type == ITEM_STATUS ? "Etat (voyant)" : "Tuile");
 }
 
 static void open_bar_panel(int slot) {
@@ -1316,6 +1730,44 @@ static void add_gear_cb(lv_event_t* e) {
 	add_item(it);
 }
 
+static void add_dial_cb(lv_event_t* e) {
+	(void)e;
+	layout_item_t it = settings_value_item(CH_OIL_PRESS, 0, 0, 1, 2);
+	it.type = ITEM_DIAL;
+	add_item(it);
+}
+
+static void add_tach_cb(lv_event_t* e) {
+	(void)e;
+	layout_item_t it = { .type = ITEM_TACH, .w = 2, .h = 4, .alarm_lo = NAN, .alarm_hi = NAN };
+	add_item(it);
+}
+
+/* "+ Jauge": the rev counters, the gear tile and the round dial share one button. */
+static void gauge_pick_cb(lv_event_t* e) {
+	lv_event_cb_t cb = (lv_event_cb_t)lv_event_get_user_data(e);
+	modal_close();
+	cb(e);
+}
+
+static void add_gauge_cb(lv_event_t* e) {
+	(void)e;
+	lv_obj_t* panel = modal_open(520, 330);
+	lv_obj_t* t = label(panel, &lv_font_montserrat_28, C_TEXT, "Ajouter une jauge");
+	lv_obj_align(t, LV_ALIGN_TOP_LEFT, 6, 0);
+	lv_obj_t* col = row(panel, 490, 250, 10);
+	lv_obj_align(col, LV_ALIGN_BOTTOM_MID, 0, 0);
+	lv_obj_set_flex_flow(col, LV_FLEX_FLOW_ROW_WRAP);
+	static const struct { const char* text; lv_event_cb_t cb; } k[] = {
+		{ "Cadran rond", add_dial_cb }, { "Compte-tours rond", add_tach_cb },
+		{ "Barre RPM", add_rpm_cb }, { "Rapport + vitesse", add_gear_cb },
+	};
+	for (size_t i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
+		lv_obj_add_event_cb(pill_button(col, k[i].text, 235, 56, HEX(0x042C53)), gauge_pick_cb, LV_EVENT_CLICKED, (void*)k[i].cb);
+	}
+	lv_obj_add_event_cb(pill_button(col, "Annuler", 480, 56, C_PILL), modal_cancel_cb, LV_EVENT_CLICKED, NULL);
+}
+
 /* ---- page panel: rename, defaults */
 
 static void page_name_done(const char* text) {
@@ -1346,6 +1798,14 @@ static void page_reset_cb(lv_event_t* e) {
 	settings_default_page(st, s_gp);
 	memcpy(st->page_name[s_gp], name, sizeof(name));
 	settings_save(st);
+	modal_close();
+	rebuild_grid(s_gp);
+}
+
+static void page_gauges_cb(lv_event_t* e) {
+	(void)e;
+	settings_preset_gauges(settings(), s_gp); /* tab name kept */
+	settings_save(settings());
 	modal_close();
 	rebuild_grid(s_gp);
 }
@@ -1383,7 +1843,8 @@ static void page_panel_cb(lv_event_t* e) {
 	lv_obj_add_event_cb(pill_button(col, "Renommer l'onglet", 480, 56, HEX(0x042C53)), page_rename_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_add_event_cb(pill_button(col, "Page d'origine", 235, 56, C_PILL), page_reset_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_add_event_cb(pill_button(col, "Page vide", 235, 56, HEX(0x501313)), page_clear_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_add_event_cb(pill_button(col, "Barre du bas d'origine", 480, 56, C_PILL), bar_reset_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(pill_button(col, "Modele cadrans", 235, 56, HEX(0x042C53)), page_gauges_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(pill_button(col, "Barre d'origine", 235, 56, C_PILL), bar_reset_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_add_event_cb(pill_button(col, "Fermer", 480, 56, HEX(0x0F6E56)), modal_cancel_cb, LV_EVENT_CLICKED, NULL);
 }
 
@@ -1411,8 +1872,7 @@ static void create_edit_bar(lv_obj_t* scr) {
 	edit_button("+ Valeur", 92, HEX(0x042C53), add_value_cb, NULL);
 	edit_button("+ Bouton", 92, HEX(0x042C53), add_button_cb, NULL);
 	edit_button("+ Etat", 76, HEX(0x042C53), add_status_cb, NULL);
-	edit_button("+ RPM", 74, C_PILL, add_rpm_cb, NULL);
-	edit_button("+ Rapport", 92, C_PILL, add_gear_cb, NULL);
+	edit_button("+ Jauge", 166, C_PILL, add_gauge_cb, NULL);
 	edit_button("Fini", 82, HEX(0x0F6E56), exit_edit_cb, NULL);
 	lv_obj_add_flag(s_edit_bar, LV_OBJ_FLAG_HIDDEN);
 }

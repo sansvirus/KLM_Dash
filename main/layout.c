@@ -3,8 +3,8 @@
 #include <string.h>
 
 void layout_min_size(uint8_t type, uint8_t* w, uint8_t* h) {
-	*w = type == ITEM_RPM ? 2 : 1;
-	*h = 1;
+	*w = (type == ITEM_RPM || type == ITEM_TACH) ? 2 : 1;
+	*h = type == ITEM_TACH ? 2 : 1; /* a round rev counter needs room for its dial */
 }
 
 static bool overlap(int ax, int ay, int aw, int ah, int bx, int by, int bw, int bh) {
@@ -102,7 +102,7 @@ void layout_sanitize(layout_t* l) {
 	for (int i = 0; i < l->count; i++) {
 		const layout_item_t* it = &l->items[i];
 		uint8_t mw, mh;
-		if (it->type < ITEM_VALUE || it->type > ITEM_STATUS) {
+		if (it->type < ITEM_VALUE || it->type > ITEM_TYPE_LAST) {
 			continue;
 		}
 		layout_min_size(it->type, &mw, &mh);

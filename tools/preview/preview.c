@@ -62,7 +62,7 @@ static double bench_live(int ms) {
 }
 
 static void style_toggle(void) {
-	settings()->flat_style = settings()->flat_style ? 0 : 1;
+	settings()->flat_style = settings()->flat_style == STYLE_RELIEF ? STYLE_FLAT : STYLE_RELIEF;
 	for (int i = 0; i < PAGE_COUNT; i++) gloss_show(s_tabs[i].gloss, relief_on());
 	for (int i = 0; i < BAR_SLOTS; i++) gloss_show(s_bar[i].gloss, relief_on());
 	rebuild_all_grids();
@@ -189,6 +189,40 @@ int main(void) {
 	settings()->ecu_proto = ECU_PROTO_KLM;
 	dash_state_set_protocol(ECU_PROTO_KLM);
 	dash_state_set_demo(true);
+
+	/* round gauges model on TEMP, in the three styles, plus the "+ Jauge" chooser */
+	settings_preset_gauges(settings(), 2);
+	lv_tabview_set_active(s_tabview, 2, LV_ANIM_OFF);
+	update_status_bar();
+	static const char* const style_files[3] = { "gauges_relief.ppm", "gauges_flat.ppm", "gauges_dark.ppm" };
+	for (int st = 2; st >= 0; st--) {
+		settings()->flat_style = (uint8_t)st;
+		for (int i = 0; i < PAGE_COUNT; i++) gloss_show(s_tabs[i].gloss, relief_on());
+		for (int i = 0; i < BAR_SLOTS; i++) gloss_show(s_bar[i].gloss, relief_on());
+		rebuild_all_grids();
+		run(1500);
+		save(style_files[st]);
+		if (st == 2) {
+			/* the shift lights flash at the limiter: one frame later shows the other phase */
+			run(105);
+			save("gauges_dark_b.ppm");
+		}
+	}
+	settings()->flat_style = STYLE_DARK;
+	rebuild_all_grids();
+	enter_edit();
+	run(400);
+	add_gauge_cb(NULL);
+	run(300);
+	save("add_gauge.ppm");
+	modal_close();
+	open_item_panel(1);
+	run(300);
+	save("dial_panel.ppm");
+	modal_close();
+	exit_edit_cb(NULL);
+	settings()->flat_style = STYLE_RELIEF;
+	rebuild_all_grids();
 
 	/* relief vs flat on COURSE (same frames, same CPU): a ratio, not ESP32 milliseconds */
 	lv_tabview_set_active(s_tabview, 0, LV_ANIM_OFF);

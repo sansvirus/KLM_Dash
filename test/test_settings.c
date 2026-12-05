@@ -165,8 +165,52 @@ static void test_indicators(void) {
 	CHECK(indicator_state(NULL, &e, text, sizeof(text)) == 0);
 }
 
+static void test_gauges_preset(void) {
+	dash_settings_t s;
+	settings_defaults(&s);
+	snprintf(s.page_name[2], PAGE_NAME_LEN, "RONDS");
+	settings_preset_gauges(&s, 2);
+	const layout_t* l = &s.pages[2];
+	CHECK(strcmp(s.page_name[2], "RONDS") == 0); /* the tab name is kept */
+	CHECK(l->count == 13 && l->count <= LAYOUT_MAX);
+	CHECK(grid_ok(l));
+	CHECK(count_type(l, ITEM_TACH) == 1 && count_type(l, ITEM_DIAL) == 4 && count_type(l, ITEM_VALUE) == 8);
+	int cells = 0;
+	for (int i = 0; i < l->count; i++) {
+		const layout_item_t* it = &l->items[i];
+		cells += it->w * it->h;
+		if (it->type == ITEM_DIAL) {
+			CHECK(it->id < CH_COUNT && it->w == 1 && it->h == 2);
+		}
+	}
+	CHECK(cells == GRID_COLS * GRID_ROWS); /* the page is full, nothing overlaps */
+	layout_t copy = *l;
+	layout_sanitize(&copy);
+	CHECK(copy.count == l->count);
+	/* the battery dial keeps the channel's default alarms */
+	CHECK(l->items[1].id == CH_VBATT && l->items[1].alarm_lo == 12 && l->items[1].alarm_hi == 15.5f);
+	settings_preset_gauges(&s, USER_PAGES); /* out of range: ignored */
+}
+
+static void test_style_values(void) {
+	dash_settings_t s;
+	settings_defaults(&s);
+	g_nvs_len = 0;
+	s.flat_style = STYLE_DARK;
+	settings_save(&s);
+	dash_settings_t r;
+	settings_load(&r);
+	CHECK(r.flat_style == STYLE_DARK);
+	s.flat_style = 7; /* unknown: back to relief */
+	settings_save(&s);
+	settings_load(&r);
+	CHECK(r.flat_style == STYLE_RELIEF);
+}
+
 int main(void) {
 	test_defaults();
+	test_gauges_preset();
+	test_style_values();
 	test_v5_conversion();
 	test_indicators();
 	printf("settings: %d checks, %d failed\n", checks, failures);

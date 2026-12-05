@@ -56,6 +56,17 @@
 #define C_RPM_OK HEX(0x1D9E75)
 #define C_RPM_WARN HEX(0xEF9F27)
 #define C_RPM_SHIFT HEX(0xE24B4A)
+/* dark style (STYLE_DARK): the epicEFI dash look, grey tiles without category colours */
+#define C_DARK_TILE HEX(0x2B2B2B)
+#define C_DARK_TITLE HEX(0xBEBEBE)
+
+/* Share Tech (SIL OFL 1.1, fonts/OFL-ShareTech.txt): 56 and 80 hold digits and - + . , : N R only */
+LV_FONT_DECLARE(font_sharetech_16);
+LV_FONT_DECLARE(font_sharetech_22);
+LV_FONT_DECLARE(font_sharetech_30);
+LV_FONT_DECLARE(font_sharetech_40);
+LV_FONT_DECLARE(font_sharetech_56);
+LV_FONT_DECLARE(font_sharetech_80);
 
 typedef struct {
 	uint32_t title, bar, border, bar_bg;
@@ -186,7 +197,15 @@ static void pill_set(pill_t* p, bool on, lv_color_t bg, lv_color_t fg) {
 #define GLOSS_BUTTON 34
 
 static bool relief_on(void) {
-	return settings()->flat_style == 0;
+	return settings()->flat_style == STYLE_RELIEF;
+}
+
+static bool dark_on(void) {
+	return settings()->flat_style == STYLE_DARK;
+}
+
+static const char* style_name(void) {
+	return dark_on() ? "Sombre" : relief_on() ? "Relief" : "Plat";
 }
 
 /*
@@ -400,10 +419,33 @@ static void tile_update(tile_t* t, bool hide_if_absent) {
 	const bool alarm = tile_alarm(t, vb);
 	/* An alarm tile flashes: solid red, then outlined, at 2.5 Hz. */
 	const bool flash = alarm && FLASH_SLOW;
-	set_bg(t->box, &t->bg_cache, alarm && !flash ? C_ALARM_BG : C_TILE, 0);
-	set_border(t->box, &t->border_cache, alarm ? C_ALARM_BORDER : HEX(CAT[c->cat].border));
-	set_fg(t->title, &t->title_cache, alarm ? C_ALARM_FG : HEX(CAT[c->cat].title));
+	const bool dark = dark_on();
+	set_bg(t->box, &t->bg_cache, alarm && !flash ? C_ALARM_BG : (dark ? C_DARK_TILE : C_TILE), 0);
+	set_border(t->box, &t->border_cache, alarm ? C_ALARM_BORDER : (dark ? C_DARK_TILE : HEX(CAT[c->cat].border)));
+	set_fg(t->title, &t->title_cache, alarm ? C_ALARM_FG : (dark ? C_DARK_TITLE : HEX(CAT[c->cat].title)));
 	set_fg(t->value, &t->value_cache, isnan(v) || !s_snap.ecu_link_ok ? C_SUBTLE : C_TEXT);
+}
+
+/*
+ * Dark style: title and unit centred on top ("Eau °C"), value centred below, no level bar.
+ * Call after tile_bind() and after a custom title is set.
+ */
+static void tile_dark_layout(tile_t* t, bool big) {
+	const char* unit = lv_label_get_text(t->unit);
+	char title[40];
+	if (unit[0]) {
+		snprintf(title, sizeof(title), "%s %s", lv_label_get_text(t->title), strcmp(unit, "C") == 0 ? "\xC2\xB0" "C" : unit);
+		lv_label_set_text(t->title, title);
+	}
+	lv_obj_add_flag(t->unit, LV_OBJ_FLAG_HIDDEN);
+	lv_obj_add_flag(t->bar, LV_OBJ_FLAG_HIDDEN);
+	lv_obj_set_style_text_font(t->title, big ? &font_sharetech_22 : &font_sharetech_16, 0);
+	lv_obj_set_size(t->title, lv_pct(100), lv_font_get_line_height(big ? &font_sharetech_22 : &font_sharetech_16));
+	lv_obj_set_style_text_align(t->title, LV_TEXT_ALIGN_CENTER, 0);
+	lv_label_set_long_mode(t->title, LV_LABEL_LONG_DOT);
+	lv_obj_align(t->title, LV_ALIGN_TOP_MID, 0, 0);
+	lv_obj_align(t->value, LV_ALIGN_CENTER, 0, big ? 12 : 9);
+	lv_obj_set_style_pad_left(t->box, 8, 0);
 }
 
 /* ------------------------------------------------------------------ status bar + pages */
@@ -616,12 +658,12 @@ static void unit_cb(lv_event_t* e) {
 	rebuild_all_grids();
 }
 
-/* Relief <-> flat: rebuilds the pages, toggles the persistent objects (tabs, bottom bar). */
+/* Relief -> flat -> dark: rebuilds the pages, toggles the persistent objects (tabs, bottom bar). */
 static void style_cb(lv_event_t* e) {
 	dash_settings_t* st = settings();
-	st->flat_style = st->flat_style ? 0 : 1;
+	st->flat_style = (uint8_t)((st->flat_style + 1) % (STYLE_DARK + 1)); /* Relief -> Plat -> Sombre */
 	settings_save(st);
-	lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), relief_on() ? "Relief" : "Plat");
+	lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), style_name());
 	for (int i = 0; i < PAGE_COUNT; i++) {
 		gloss_show(s_tabs[i].gloss, relief_on());
 	}
@@ -705,7 +747,7 @@ static void create_diag(lv_obj_t* page) {
 	lv_obj_set_flex_flow(opts, LV_FLEX_FLOW_ROW);
 	lv_obj_t* fps = pill_button(opts, "FPS on", 112, 52, C_PILL);
 	lv_obj_add_event_cb(fps, fps_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_t* style = pill_button(opts, relief_on() ? "Relief" : "Plat", 120, 52, C_PILL);
+	lv_obj_t* style = pill_button(opts, style_name(), 120, 52, C_PILL);
 	lv_obj_add_event_cb(style, style_cb, LV_EVENT_CLICKED, NULL);
 	s_style_btn = style;
 }
@@ -724,7 +766,7 @@ bool ui_replace_settings(const dash_settings_t* s) {
 		lv_obj_remove_state(demo_switch, LV_STATE_CHECKED);
 	}
 	unit_labels_refresh();
-	lv_label_set_text(lv_obj_get_child(s_style_btn, 0), relief_on() ? "Relief" : "Plat");
+	lv_label_set_text(lv_obj_get_child(s_style_btn, 0), style_name());
 	for (int i = 0; i < PAGE_COUNT; i++) {
 		gloss_show(s_tabs[i].gloss, relief_on());
 	}

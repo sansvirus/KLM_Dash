@@ -109,7 +109,7 @@ void pcs_from_wire(const pcl_settings_t* w, const dash_settings_t* base, dash_se
 	out->pressure_unit = w->pressure_unit <= PRESSURE_PSI ? w->pressure_unit : PRESSURE_KPA;
 	out->mixture_unit = w->mixture_unit <= MIXTURE_AFR ? w->mixture_unit : MIXTURE_LAMBDA;
 	out->stoich = (isfinite(w->stoich) && w->stoich > 1.0f && w->stoich < 30.0f) ? w->stoich : 14.7f;
-	out->flat_style = w->flat_style ? 1 : 0;
+	out->flat_style = w->flat_style <= STYLE_DARK ? w->flat_style : STYLE_RELIEF;
 }
 
 static void reply_status(pcl_packet_t* rep, pcl_status_t st, pcl_writer_t* w) {

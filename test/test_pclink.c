@@ -130,6 +130,19 @@ static void test_from_wire_sanitizes(void) {
 	CHECK(out.bar[0] == ACTION_NONE);
 	CHECK(out.pressure_unit == PRESSURE_KPA);
 	CHECK(fabsf(out.stoich - 14.7f) < 1e-6f);
+
+	/* round gauges and the dark style come through; an unknown style falls back to relief */
+	l->count = 2;
+	l->items[0] = (pcl_item_t){ITEM_TACH, 2, 0, 2, 4, 0, NAN, NAN, ""};
+	l->items[1] = (pcl_item_t){ITEM_DIAL, 0, 0, 1, 2, CH_OIL_PRESS, 100, NAN, ""};
+	w.flat_style = STYLE_DARK;
+	pcs_from_wire(&w, &s_live, &out);
+	CHECK(out.pages[0].count == 2 && out.pages[0].items[0].type == ITEM_TACH && out.pages[0].items[1].type == ITEM_DIAL);
+	CHECK(out.pages[0].items[1].id == CH_OIL_PRESS && out.pages[0].items[1].alarm_lo == 100);
+	CHECK(out.flat_style == STYLE_DARK);
+	w.flat_style = 5;
+	pcs_from_wire(&w, &s_live, &out);
+	CHECK(out.flat_style == STYLE_RELIEF);
 }
 
 static void test_server(void) {
