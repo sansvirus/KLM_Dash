@@ -869,6 +869,9 @@ static void build_tach(lv_obj_t* parent, item_view_t* v, int w, int h) {
 	const int R = g->r;
 	g->value = label(disc, R >= 150 ? &font_sharetech_80 : &font_sharetech_56, C_TEXT, "--");
 	lv_obj_align(g->value, LV_ALIGN_CENTER, 0, -(int32_t)(R * 0.04f));
+	/* the epicEFI name on the face, as on the original dash */
+	lv_obj_t* brand = label(disc, R >= 150 ? &font_racing_40 : &font_racing_28, C_TEXT, "epicEFI");
+	lv_obj_align(brand, LV_ALIGN_CENTER, 0, -(int32_t)(R * 0.46f));
 	lv_obj_t* kmh = label(disc, &font_sharetech_16, C_DARK_TITLE, "km/h");
 	lv_obj_align_to(kmh, g->value, LV_ALIGN_OUT_BOTTOM_MID, 0, -4);
 	lv_obj_t* x1000 = label(disc, &font_sharetech_16, C_DARK_TITLE, "RPM\nx1000");

@@ -67,6 +67,9 @@ LV_FONT_DECLARE(font_sharetech_30);
 LV_FONT_DECLARE(font_sharetech_40);
 LV_FONT_DECLARE(font_sharetech_56);
 LV_FONT_DECLARE(font_sharetech_80);
+/* Racing Sans One (SIL OFL 1.1, fonts/OFL-RacingSansOne.txt): only the letters of "epicEFI" */
+LV_FONT_DECLARE(font_racing_28);
+LV_FONT_DECLARE(font_racing_40);
 
 typedef struct {
 	uint32_t title, bar, border, bar_bg;
