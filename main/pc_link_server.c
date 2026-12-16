@@ -16,7 +16,27 @@ _Static_assert(PCL_LABEL_LEN == LAYOUT_LABEL_LEN, "label");
 _Static_assert(PCL_USER_PAGES == USER_PAGES, "pages");
 _Static_assert(PCL_PAGE_NAME_LEN == PAGE_NAME_LEN, "page name");
 _Static_assert(PCL_BAR_SLOTS == BAR_SLOTS, "bar");
-_Static_assert(PCL_SETTINGS_VERSION == SETTINGS_VERSION_CURRENT, "settings version: update klm_pclink");
+/* The wire format (PCL_SETTINGS_VERSION) and the flash blob (SETTINGS_VERSION_CURRENT) have their
+   own versions: v7 on the wire only adds the option byte that the blob already stored. */
+_Static_assert(PCL_SETTINGS_VERSION >= 7, "the wire must carry layout_item_t.led");
+_Static_assert(ITEM_TYPE_LAST == 7, "new item type: add it to ITEM_TYPES below");
+
+/* What KLM Studio needs to place and edit each kind of item without knowing it (PCL_CAT_ITEM_TYPES). */
+static const struct {
+	uint8_t type;
+	uint8_t flags;
+	const char* name;  /* French, translated with T() */
+	const char* extra; /* PCL_TYPE_OPT_HIDE: what the option hides */
+} ITEM_TYPES[] = {
+	{ ITEM_VALUE, PCL_TYPE_CHANNEL | PCL_TYPE_ALARMS | PCL_TYPE_LABEL | PCL_TYPE_OPT_LIGHT, "Valeur", "" },
+	{ ITEM_DIAL, PCL_TYPE_CHANNEL | PCL_TYPE_ALARMS | PCL_TYPE_LABEL, "Cadran rond", "" },
+	{ ITEM_TACH, PCL_TYPE_OPT_HIDE, "Compte-tours rond", "LED de shift" },
+	{ ITEM_RPM, 0, "Barre RPM", "" },
+	{ ITEM_GEAR, 0, "Rapport + vitesse", "" },
+	{ ITEM_BUTTON, PCL_TYPE_ACTION | PCL_TYPE_LABEL, "Bouton", "" },
+	{ ITEM_STATUS, PCL_TYPE_INDICATOR | PCL_TYPE_LABEL, "Etat (voyant)", "" },
+};
+#define ITEM_TYPE_COUNT ((int)(sizeof(ITEM_TYPES) / sizeof(ITEM_TYPES[0])))
 
 static const pcs_platform_t* s_pf;
 
@@ -53,6 +73,7 @@ void pcs_to_wire(const dash_settings_t* s, pcl_settings_t* w) {
 			b->y = a->y;
 			b->w = a->w;
 			b->h = a->h;
+			b->led = a->led;
 			b->id = a->id;
 			b->alarm_lo = a->alarm_lo;
 			b->alarm_hi = a->alarm_hi;
@@ -91,6 +112,7 @@ void pcs_from_wire(const pcl_settings_t* w, const dash_settings_t* base, dash_se
 			b->y = a->y;
 			b->w = a->w;
 			b->h = a->h;
+			b->led = a->led;
 			b->id = a->id;
 			b->alarm_lo = a->alarm_lo;
 			b->alarm_hi = a->alarm_hi;
@@ -123,7 +145,8 @@ static void catalog_reply(pcl_reader_t* r, pcl_packet_t* rep, pcl_writer_t* w) {
 	uint16_t first = pcl_r_u16(r);
 	int total = kind == PCL_CAT_CHANNELS ? CH_COUNT
 	            : kind == PCL_CAT_ACTIONS ? action_count()
-	            : kind == PCL_CAT_INDICATORS ? indicator_count() : -1;
+	            : kind == PCL_CAT_INDICATORS ? indicator_count()
+	            : kind == PCL_CAT_ITEM_TYPES ? ITEM_TYPE_COUNT : -1;
 	if (!r->ok || total < 0) {
 		reply_status(rep, PCL_ERR_BAD_ARG, w);
 		return;
@@ -152,6 +175,15 @@ static void catalog_reply(pcl_reader_t* r, pcl_packet_t* rep, pcl_writer_t* w) {
 			e.group = (uint8_t)a->kind;
 			strncpy(e.name, T(a->name), sizeof(e.name) - 1);
 			strncpy(e.extra, a->group ? T(a->group) : "", sizeof(e.extra) - 1);
+		} else if (kind == PCL_CAT_ITEM_TYPES) {
+			uint8_t mw, mh;
+			layout_min_size(ITEM_TYPES[i].type, &mw, &mh);
+			e.id = ITEM_TYPES[i].type;
+			e.group = ITEM_TYPES[i].flags;
+			strncpy(e.name, T(ITEM_TYPES[i].name), sizeof(e.name) - 1);
+			strncpy(e.extra, ITEM_TYPES[i].extra[0] ? T(ITEM_TYPES[i].extra) : "", sizeof(e.extra) - 1);
+			e.min = mw;
+			e.max = mh;
 		} else {
 			const indicator_t* d = indicator_at(i);
 			e.id = d->id;
@@ -185,7 +217,7 @@ bool pcs_handle(const pcl_packet_t* req, pcl_packet_t* rep, int* reboot_mode) {
 		pcl_hello_t h;
 		memset(&h, 0, sizeof(h));
 		h.proto = PCL_PROTO_VERSION;
-		h.settings_version = SETTINGS_VERSION_CURRENT;
+		h.settings_version = PCL_SETTINGS_VERSION; /* the wire format this dash reads and writes */
 		h.grid_cols = GRID_COLS;
 		h.grid_rows = GRID_ROWS;
 		h.layout_max = LAYOUT_MAX;
@@ -269,6 +301,7 @@ bool pcs_handle(const pcl_packet_t* req, pcl_packet_t* rep, int* reboot_mode) {
 		}
 		s_pf->snapshot(&s_tmp);
 		pcs_from_wire(&ws, &s_tmp, &s_tmp2);
+		settings_validate(&s_tmp2); /* unknown ids and option bytes back to safe values */
 		reply_status(rep, s_pf->apply(&s_tmp2), &w);
 		break;
 	}

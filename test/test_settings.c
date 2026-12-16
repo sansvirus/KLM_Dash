@@ -191,6 +191,23 @@ static void test_gauges_preset(void) {
 	/* the battery dial keeps the channel's default alarms */
 	CHECK(l->items[1].id == CH_VBATT && l->items[1].alarm_lo == 12 && l->items[1].alarm_hi == 15.5f);
 	settings_preset_gauges(&s, USER_PAGES); /* out of range: ignored */
+
+	/* rev counter shift lights: shown by default (older layouts read 0), the off flag survives a
+	   save / load, any other byte goes back to shown */
+	int t = -1;
+	for (int i = 0; i < l->count; i++) {
+		if (l->items[i].type == ITEM_TACH) t = i;
+	}
+	CHECK(t >= 0 && l->items[t].led == 0);
+	s.pages[2].items[t].led = TACH_NO_LEDS;
+	settings_save(&s);
+	static dash_settings_t r;
+	settings_load(&r);
+	CHECK(r.pages[2].items[t].led == TACH_NO_LEDS);
+	r.pages[2].items[t].led = 9;
+	settings_save(&r);
+	settings_load(&s);
+	CHECK(s.pages[2].items[t].led == 0);
 }
 
 static void test_style_values(void) {

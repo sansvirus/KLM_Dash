@@ -45,7 +45,11 @@ extern "C" {
 #define PCL_USER_PAGES 5
 #define PCL_PAGE_NAME_LEN 10
 #define PCL_BAR_SLOTS 6
-#define PCL_SETTINGS_VERSION 6
+/* Wire settings format. 7 adds the item option byte (pcl_item_t.led). The decoder also reads 6, and
+ * the encoder writes the version set in pcl_settings_t.version, so a PC can talk to an older dash
+ * (HELLO says which version it speaks) and old .klmdash files still load. */
+#define PCL_SETTINGS_VERSION 7
+#define PCL_SETTINGS_VERSION_MIN 6
 
 typedef enum {
 	PCL_CMD_HELLO = 0x01,        /* -> pcl_hello_t */
@@ -73,7 +77,25 @@ typedef enum {
 	PCL_CAT_CHANNELS = 0,   /* values for ITEM_VALUE tiles */
 	PCL_CAT_ACTIONS = 1,    /* buttons (tiles and bottom bar) */
 	PCL_CAT_INDICATORS = 2, /* ITEM_STATUS tiles */
+	PCL_CAT_ITEM_TYPES = 3, /* the kinds of grid items this dash can draw (PCL_TYPE_* flags) */
 } pcl_catalog_t;
+
+/*
+ * PCL_CAT_ITEM_TYPES entries: id = item type, name = what to call it, group = PCL_TYPE_* flags,
+ * extra = for PCL_TYPE_OPT_HIDE the thing hidden when the option byte is 1 (e.g. "LED de shift"),
+ * min / max = smallest width / height in cells. A PC that knows nothing about a type can still
+ * place, size and configure it from these. A dash older than this catalog answers BAD_ARG: the
+ * PC then uses its own built-in list.
+ */
+enum {
+	PCL_TYPE_CHANNEL = 0x01,    /* id = a PCL_CAT_CHANNELS entry */
+	PCL_TYPE_ACTION = 0x02,     /* id = a PCL_CAT_ACTIONS entry */
+	PCL_TYPE_INDICATOR = 0x04,  /* id = a PCL_CAT_INDICATORS entry */
+	PCL_TYPE_ALARMS = 0x08,     /* alarm_lo / alarm_hi are used */
+	PCL_TYPE_LABEL = 0x10,      /* custom text replaces the name */
+	PCL_TYPE_OPT_LIGHT = 0x20,  /* option byte = an indicator shown as a dot in the corner, 0 = none */
+	PCL_TYPE_OPT_HIDE = 0x40,   /* option byte 1 = hide `extra`, 0 = show it */
+};
 
 typedef struct {
 	uint8_t proto;
@@ -98,6 +120,8 @@ typedef struct {
 	uint16_t id;
 	float alarm_lo, alarm_hi;
 	char label[PCL_LABEL_LEN];
+	uint8_t led; /* option byte, meaning given by the type's PCL_TYPE_OPT_* flag (settings v7+, wire: after h).
+	                Last member so that positional initializers written for v6 stay valid. */
 } pcl_item_t;
 
 typedef struct {
@@ -105,7 +129,7 @@ typedef struct {
 	pcl_item_t items[PCL_LAYOUT_MAX];
 } pcl_layout_t;
 
-/* Wire copy of dash_settings_t v6 (everything the user can change). */
+/* Wire copy of the dash settings (everything the user can change). */
 typedef struct {
 	uint32_t version;
 	pcl_layout_t pages[PCL_USER_PAGES];
@@ -118,7 +142,7 @@ typedef struct {
 
 /* Worst case serialized size (all pages full). */
 #define PCL_SETTINGS_MAX_BYTES                                                                 \
-	(4 + PCL_USER_PAGES * (1 + PCL_LAYOUT_MAX * (5 + 2 + 4 + 4 + PCL_LABEL_LEN)) +             \
+	(4 + PCL_USER_PAGES * (1 + PCL_LAYOUT_MAX * (5 + 1 + 2 + 4 + 4 + PCL_LABEL_LEN)) +             \
 	 PCL_USER_PAGES * PCL_PAGE_NAME_LEN + PCL_BAR_SLOTS * (2 + PCL_LABEL_LEN) + 4 + 4)
 
 typedef struct {
@@ -167,8 +191,10 @@ void pcl_r_bytes(pcl_reader_t* r, void* out, size_t n);
 void pcl_r_fixstr(pcl_reader_t* r, char* out, size_t n); /* always NUL-terminates out[n-1] */
 void pcl_r_str(pcl_reader_t* r, char* out, size_t cap);  /* truncates, always NUL-terminates */
 
-/* Settings <-> bytes. pcl_settings_decode rejects a wrong version, a page count over the limit
- * and trailing bytes; geometry is checked later by layout_sanitize() on the dash. */
+/* Settings <-> bytes. pcl_settings_encode writes s->version (PCL_SETTINGS_VERSION_MIN ..
+ * PCL_SETTINGS_VERSION, else 0 bytes); a v6 blob carries no option bytes. pcl_settings_decode
+ * accepts the same range (v6: option bytes read 0) and rejects a page count over the limit and
+ * trailing bytes; geometry is checked later by layout_sanitize() on the dash. */
 size_t pcl_settings_encode(const pcl_settings_t* s, uint8_t* out, size_t cap);
 bool pcl_settings_decode(const uint8_t* in, size_t len, pcl_settings_t* s);
 

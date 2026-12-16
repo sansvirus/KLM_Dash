@@ -23,12 +23,15 @@ typedef enum {
 	ITEM_TACH = 7,   /* round rev counter with speed and gear in the middle */
 } item_type_t;
 #define ITEM_TYPE_LAST ITEM_TACH
+#define TACH_NO_LEDS 1 /* layout_item_t.led of an ITEM_TACH: no shift lights above the dial */
 
 typedef struct {
 	uint8_t type;   /* item_type_t */
 	uint8_t x, y;   /* top-left cell */
 	uint8_t w, h;   /* size in cells */
-	uint8_t led;    /* VALUE: indicator id shown as a dot in the corner (actions.h), 0 = none. Was a spare byte: older layouts read 0 */
+	uint8_t led;    /* VALUE: indicator id shown as a dot in the corner (actions.h), 0 = none.
+	                   TACH: TACH_NO_LEDS hides the 10 shift lights above the dial, 0 = shown.
+	                   Was a spare byte: older layouts read 0 (VALUE: no dot, TACH: lights shown) */
 	uint16_t id;    /* channel id (VALUE, DIAL), action id (BUTTON) or indicator id (STATUS) */
 	float alarm_lo; /* VALUE: NAN = off */
 	float alarm_hi;

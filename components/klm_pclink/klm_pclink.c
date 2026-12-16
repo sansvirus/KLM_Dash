@@ -216,6 +216,10 @@ bool pcl_decode_line(const char* line, pcl_packet_t* p) {
 
 /* ---------------------------------------------------------------- settings */
 size_t pcl_settings_encode(const pcl_settings_t* s, uint8_t* out, size_t cap) {
+	if (s->version < PCL_SETTINGS_VERSION_MIN || s->version > PCL_SETTINGS_VERSION) {
+		return 0;
+	}
+	const bool opt = s->version >= 7;
 	pcl_writer_t w;
 	pcl_w_init(&w, out, cap);
 	pcl_w_u32(&w, s->version);
@@ -230,6 +234,7 @@ size_t pcl_settings_encode(const pcl_settings_t* s, uint8_t* out, size_t cap) {
 			pcl_w_u8(&w, it->y);
 			pcl_w_u8(&w, it->w);
 			pcl_w_u8(&w, it->h);
+			if (opt) pcl_w_u8(&w, it->led);
 			pcl_w_u16(&w, it->id);
 			pcl_w_f32(&w, it->alarm_lo);
 			pcl_w_f32(&w, it->alarm_hi);
@@ -256,7 +261,8 @@ bool pcl_settings_decode(const uint8_t* in, size_t len, pcl_settings_t* s) {
 	pcl_reader_t r;
 	pcl_r_init(&r, in, len);
 	s->version = pcl_r_u32(&r);
-	if (s->version != PCL_SETTINGS_VERSION) return false;
+	if (s->version < PCL_SETTINGS_VERSION_MIN || s->version > PCL_SETTINGS_VERSION) return false;
+	const bool opt = s->version >= 7;
 	for (int p = 0; p < PCL_USER_PAGES; p++) {
 		pcl_layout_t* l = &s->pages[p];
 		l->count = pcl_r_u8(&r);
@@ -268,6 +274,7 @@ bool pcl_settings_decode(const uint8_t* in, size_t len, pcl_settings_t* s) {
 			it->y = pcl_r_u8(&r);
 			it->w = pcl_r_u8(&r);
 			it->h = pcl_r_u8(&r);
+			it->led = opt ? pcl_r_u8(&r) : 0;
 			it->id = pcl_r_u16(&r);
 			it->alarm_lo = pcl_r_f32(&r);
 			it->alarm_hi = pcl_r_f32(&r);
@@ -329,6 +336,10 @@ void pcl_entry_encode(pcl_writer_t* w, pcl_catalog_t kind, const pcl_entry_t* e)
 	pcl_w_u8(w, e->group);
 	pcl_w_str(w, e->name);
 	pcl_w_str(w, e->extra);
+	if (kind == PCL_CAT_ITEM_TYPES) {
+		pcl_w_u8(w, (uint8_t)e->min);
+		pcl_w_u8(w, (uint8_t)e->max);
+	}
 	if (kind == PCL_CAT_CHANNELS) {
 		pcl_w_f32(w, e->min);
 		pcl_w_f32(w, e->max);
@@ -343,6 +354,10 @@ bool pcl_entry_decode(pcl_reader_t* r, pcl_catalog_t kind, pcl_entry_t* e) {
 	e->group = pcl_r_u8(r);
 	pcl_r_str(r, e->name, sizeof(e->name));
 	pcl_r_str(r, e->extra, sizeof(e->extra));
+	if (kind == PCL_CAT_ITEM_TYPES) {
+		e->min = pcl_r_u8(r);
+		e->max = pcl_r_u8(r);
+	}
 	if (kind == PCL_CAT_CHANNELS) {
 		e->min = pcl_r_f32(r);
 		e->max = pcl_r_f32(r);

@@ -105,6 +105,19 @@ static void test_settings_codec(void) {
 	for (int p = 0; p < PCL_USER_PAGES; p++) full.pages[p].count = PCL_LAYOUT_MAX;
 	CHECK(pcl_settings_encode(&full, buf, sizeof(buf)) == PCL_SETTINGS_MAX_BYTES);
 
+	/* v6 (older dash / older .klmdash): no option bytes, still read and written */
+	pcl_settings_t v6 = w;
+	v6.version = 6;
+	for (int p = 0; p < PCL_USER_PAGES; p++)
+		for (int i = 0; i < v6.pages[p].count; i++) v6.pages[p].items[i].led = 0;
+	size_t n6 = pcl_settings_encode(&v6, buf, sizeof(buf));
+	int items = 0;
+	for (int p = 0; p < PCL_USER_PAGES; p++) items += v6.pages[p].count;
+	CHECK(n6 > 0 && n6 + (size_t)items == n); /* one byte less per item */
+	CHECK(pcl_settings_decode(buf, n6, &back) && back.version == 6 && memcmp(&v6, &back, sizeof(v6)) == 0);
+	v6.version = 8;
+	CHECK(pcl_settings_encode(&v6, buf, sizeof(buf)) == 0); /* unknown version: nothing written */
+
 	/* round trip through dash_settings_t keeps everything the user set */
 	dash_settings_t again;
 	pcs_from_wire(&w, &s_live, &again);
@@ -119,8 +132,8 @@ static void test_from_wire_sanitizes(void) {
 	pcs_to_wire(&s_live, &w);
 	pcl_layout_t* l = &w.pages[0];
 	l->count = 2;
-	l->items[0] = (pcl_item_t){ITEM_VALUE, 0, 0, 2, 1, CH_RPM, NAN, 7000, "REGIME"};
-	l->items[1] = (pcl_item_t){ITEM_VALUE, 1, 0, 2, 1, CH_MAP, NAN, NAN, ""}; /* overlaps item 0 */
+	l->items[0] = (pcl_item_t){ITEM_VALUE, 0, 0, 2, 1, CH_RPM, NAN, 7000, "REGIME", 0};
+	l->items[1] = (pcl_item_t){ITEM_VALUE, 1, 0, 2, 1, CH_MAP, NAN, NAN, "", 0}; /* overlaps item 0 */
 	w.bar[0] = 0x7FFF;          /* unknown action */
 	w.pressure_unit = 9;        /* out of range */
 	w.stoich = NAN;
@@ -133,8 +146,8 @@ static void test_from_wire_sanitizes(void) {
 
 	/* round gauges and the dark style come through; an unknown style falls back to relief */
 	l->count = 2;
-	l->items[0] = (pcl_item_t){ITEM_TACH, 2, 0, 2, 4, 0, NAN, NAN, ""};
-	l->items[1] = (pcl_item_t){ITEM_DIAL, 0, 0, 1, 2, CH_OIL_PRESS, 100, NAN, ""};
+	l->items[0] = (pcl_item_t){ITEM_TACH, 2, 0, 2, 4, 0, NAN, NAN, "", 0};
+	l->items[1] = (pcl_item_t){ITEM_DIAL, 0, 0, 1, 2, CH_OIL_PRESS, 100, NAN, "", 0};
 	w.flat_style = STYLE_DARK;
 	pcs_from_wire(&w, &s_live, &out);
 	CHECK(out.pages[0].count == 2 && out.pages[0].items[0].type == ITEM_TACH && out.pages[0].items[1].type == ITEM_DIAL);
@@ -143,6 +156,20 @@ static void test_from_wire_sanitizes(void) {
 	w.flat_style = 5;
 	pcs_from_wire(&w, &s_live, &out);
 	CHECK(out.flat_style == STYLE_RELIEF);
+
+	/* option byte: kept through the wire (shift lights off, corner light), checked by settings_validate */
+	l->count = 3;
+	l->items[0] = (pcl_item_t){ITEM_TACH, 2, 0, 2, 4, 0, NAN, NAN, "", TACH_NO_LEDS};
+	l->items[1] = (pcl_item_t){ITEM_VALUE, 0, 0, 1, 1, CH_T_OIL, NAN, NAN, "", IND_FAN1};
+	l->items[2] = (pcl_item_t){ITEM_VALUE, 0, 1, 1, 1, CH_MAP, NAN, NAN, "", 200};
+	pcs_from_wire(&w, &s_live, &out);
+	settings_validate(&out);
+	CHECK(out.pages[0].items[0].led == TACH_NO_LEDS);
+	CHECK(out.pages[0].items[1].led == IND_FAN1);
+	CHECK(out.pages[0].items[2].led == 0); /* unknown indicator */
+	pcl_settings_t w3;
+	pcs_to_wire(&out, &w3);
+	CHECK(w3.pages[0].items[0].led == TACH_NO_LEDS && w3.pages[0].items[1].led == IND_FAN1);
 }
 
 static void test_server(void) {
@@ -155,13 +182,13 @@ static void test_server(void) {
 	pcl_r_init(&r, rep.payload + 1, rep.len - 1u);
 	pcl_hello_t h;
 	CHECK(pcl_hello_decode(&r, &h));
-	CHECK(h.proto == PCL_PROTO_VERSION && h.settings_version == 6 && h.grid_cols == 6 &&
+	CHECK(h.proto == PCL_PROTO_VERSION && h.settings_version == PCL_SETTINGS_VERSION && h.grid_cols == 6 &&
 	      h.layout_max == 16 && h.lcd_w == 800 && strcmp(h.board, "test_board") == 0 &&
 	      strcmp(h.fw_version, "v9.9.9") == 0);
 
 	/* catalogs, paged until complete */
-	const int totals[3] = {CH_COUNT, action_count(), indicator_count()};
-	for (int kind = 0; kind < 3; kind++) {
+	const int totals[4] = {CH_COUNT, action_count(), indicator_count(), ITEM_TYPE_LAST};
+	for (int kind = 0; kind < 4; kind++) {
 		int got = 0, total = -1, pages = 0;
 		while (total < 0 || got < total) {
 			uint8_t arg[3] = {(uint8_t)kind, (uint8_t)got, (uint8_t)(got >> 8)};
@@ -175,6 +202,14 @@ static void test_server(void) {
 				CHECK(pcl_entry_decode(&r, (pcl_catalog_t)kind, &e));
 				CHECK(e.name[0] != 0);
 				if (kind == PCL_CAT_CHANNELS && got + i == CH_RPM) CHECK(e.max > e.min);
+				if (kind == PCL_CAT_ITEM_TYPES) {
+					/* every type the dash draws, with its real minimum size and options */
+					uint8_t mw, mh;
+					layout_min_size((uint8_t)e.id, &mw, &mh);
+					CHECK(e.id >= 1 && e.id <= ITEM_TYPE_LAST && e.min == mw && e.max == mh);
+					if (e.id == ITEM_TACH) CHECK(e.group == PCL_TYPE_OPT_HIDE && strcmp(e.extra, "LED de shift") == 0);
+					if (e.id == ITEM_VALUE) CHECK((e.group & PCL_TYPE_OPT_LIGHT) && (e.group & PCL_TYPE_CHANNEL));
+				}
 			}
 			CHECK(r.pos == r.len);
 			got += n;
@@ -207,7 +242,7 @@ static void test_server(void) {
 	/* change a page name and a tile, write it back */
 	strcpy(ws.page_name[1], "PISTE");
 	ws.pages[0].count = 1;
-	ws.pages[0].items[0] = (pcl_item_t){ITEM_VALUE, 2, 1, 2, 2, CH_T_OIL, NAN, 130, "HUILE"};
+	ws.pages[0].items[0] = (pcl_item_t){ITEM_VALUE, 2, 1, 2, 2, CH_T_OIL, NAN, 130, "HUILE", 0};
 	size_t n = pcl_settings_encode(&ws, buf, sizeof(buf));
 	uint32_t c = pcl_crc32(buf, n);
 	uint8_t begin[6] = {(uint8_t)n, (uint8_t)(n >> 8), (uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16),
