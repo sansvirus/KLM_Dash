@@ -75,6 +75,11 @@ enum {
 	CH_EGT_MAX,
 	CH_AFR_TRIM, /* v1.1 button-box state */
 	CH_ETB_MAP,
+	CH_INJ_PW, /* v1.2 injection frame B+0x0E */
+	CH_INJ_PW2,
+	CH_INJ_DUTY,
+	CH_INJ_DUTY2,
+	CH_INJ_TIMING,
 	CH_COUNT,
 };
 

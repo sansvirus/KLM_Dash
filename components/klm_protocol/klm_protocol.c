@@ -38,6 +38,7 @@ void klm_state_init(klm_ecu_state_t* s) {
 	s->speed_kph = s->cruise_target_kph = s->rev_limit_rpm = NAN;
 	s->ethanol_pct = s->fuel_level_pct = NAN;
 	s->als_time_left_s = s->als_cut_pct = s->als_timing_deg = NAN;
+	s->inj_pw_ms = s->inj_pw2_ms = s->inj_duty_pct = s->inj_duty2_pct = s->inj_timing_deg = NAN;
 	for (int i = 0; i < KLM_EGT_COUNT; i++) {
 		s->egt_c[i] = NAN;
 	}
@@ -165,6 +166,14 @@ bool klm_decode(klm_ecu_state_t* s, uint32_t base_id, uint32_t id, const uint8_t
 		s->rev_limit_rpm = u16_scaled(d, 4, 1.0f);
 		s->ethanol_pct = u8_scaled(d[6], 0.5f);
 		s->fuel_level_pct = u8_scaled(d[7], 0.5f);
+		break;
+
+	case KLM_INJECTION: /* v1.2 */
+		s->inj_pw_ms = u16_scaled(d, 0, 0.001f);
+		s->inj_pw2_ms = u16_scaled(d, 2, 0.001f);
+		s->inj_duty_pct = u8_scaled(d[4], 0.5f);
+		s->inj_duty2_pct = u8_scaled(d[5], 0.5f);
+		s->inj_timing_deg = i16_scaled(d, 6, 0.1f);
 		break;
 
 	case KLM_ALS:

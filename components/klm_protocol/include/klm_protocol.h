@@ -20,7 +20,7 @@ extern "C" {
 
 #define KLM_DEFAULT_BASE_ID 0x640u
 #define KLM_PROTOCOL_MAJOR 1
-#define KLM_PROTOCOL_MINOR 1
+#define KLM_PROTOCOL_MINOR 2
 
 /* Frame offsets from the base ID (klm_dash.md section 2 and 3). */
 enum {
@@ -38,7 +38,8 @@ enum {
 	KLM_DTC = 0x0B,
 	KLM_IDENT = 0x0C,
 	KLM_BUTTON_BOX = 0x0D,   /* v1.1, section 7 */
-	KLM_ECU_FRAME_COUNT = 0x0E,
+	KLM_INJECTION = 0x0E,    /* v1.2 */
+	KLM_ECU_FRAME_COUNT = 0x0F,
 	KLM_COMMAND = 0x10,
 };
 
@@ -115,6 +116,13 @@ typedef struct {
 	uint8_t blend_bits;    /* bit 0 VE1, 1 VE2, 2 IGN1, 3 IGN2, 4 AFR1, 5 boost CL, 6 boost OL */
 	uint16_t can_toggles;  /* bit 0 = toggle 1 */
 	uint16_t can_keyboard;
+
+	/* B+0x0E, 20 Hz, v1.2 injection (0 = not injecting, NAN until seen) */
+	float inj_pw_ms;       /* every correction and injection mode applied */
+	float inj_pw2_ms;      /* stage 2 */
+	float inj_duty_pct;
+	float inj_duty2_pct;
+	float inj_timing_deg;
 
 	/* B+0x04, 20 Hz */
 	float speed_kph;

@@ -139,6 +139,30 @@ static void test_als(void) {
 	CHECK_NEAR(s.als_timing_deg, -20.0f, 0.001f);
 }
 
+/* v1.2 B+0x0E, bytes as the ECU's sendInjection() packs them (can_dash_klm.cpp, test InjectionFrame) */
+static void test_injection(void) {
+	klm_ecu_state_t s;
+	klm_state_init(&s);
+	CHECK(isnan(s.inj_pw_ms) && isnan(s.inj_duty_pct) && isnan(s.inj_timing_deg)); /* "--" until seen */
+
+	/* 4.256 ms (4256 = 0x10A0), 1.5 ms (1500 = 0x05DC), duty 42.5 % (85), 7 % (14), -36.0 deg (-360 = 0xFE98) */
+	uint8_t d[8] = { 0xA0, 0x10, 0xDC, 0x05, 85, 14, 0x98, 0xFE };
+	CHECK(klm_decode(&s, B, B + KLM_INJECTION, d, 8, 0));
+	CHECK_NEAR(s.inj_pw_ms, 4.256f, 0.0005f);
+	CHECK_NEAR(s.inj_pw2_ms, 1.5f, 0.0005f);
+	CHECK_NEAR(s.inj_duty_pct, 42.5f, 0.001f);
+	CHECK_NEAR(s.inj_duty2_pct, 7.0f, 0.001f);
+	CHECK_NEAR(s.inj_timing_deg, -36.0f, 0.001f);
+
+	/* engine stopped: 0 ms / 0 % are values, not "absent" */
+	uint8_t z[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+	CHECK(klm_decode(&s, B, B + KLM_INJECTION, z, 8, 0));
+	CHECK(s.inj_pw_ms == 0.0f && s.inj_duty_pct == 0.0f && !isnan(s.inj_pw_ms));
+
+	/* B+0x0F stays outside the ECU frames */
+	CHECK(!klm_decode(&s, B, B + 0x0F, d, 8, 0));
+}
+
 static void test_dtc_pages(void) {
 	klm_ecu_state_t s;
 	klm_state_init(&s);
@@ -230,6 +254,7 @@ static void test_button_box_v12(void) {
 }
 
 int main(void) {
+	test_injection();
 	test_crc_check_value();
 	test_fast_frame();
 	test_mixture_and_sentinels();

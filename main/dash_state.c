@@ -70,6 +70,11 @@ static void demo_fill(klm_ecu_state_t* e, uint32_t now_ms) {
 	e->als_time_left_s = e->als_active ? 5 * (1 - fmodf(t, 5) / 5) : 0;
 	e->als_cut_pct = e->als_active ? 35 : 0;
 	e->als_timing_deg = e->als_active ? -20 : 0;
+	e->inj_pw_ms = 1.6f + sweep * 13.4f;               /* demo: idle to full boost */
+	e->inj_pw2_ms = sweep > 0.6f ? (sweep - 0.6f) * 20 : 0;
+	e->inj_duty_pct = e->inj_pw_ms * e->rpm / 1200.0f; /* 120 000 / 100 % */
+	e->inj_duty2_pct = e->inj_pw2_ms * e->rpm / 1200.0f;
+	e->inj_timing_deg = 360;
 	e->tc_enabled = true;
 	e->tc_active = sweep > 0.8f && e->gear <= 2;
 	e->tc_trim = s_demo_bb.tc_trim;
