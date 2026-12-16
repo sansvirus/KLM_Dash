@@ -51,16 +51,31 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="$GITHUB_REF_NAME"; else v="${GITHUB_SHA::7}"; fi
           echo "$v" > version.txt && echo "version $v"
-      - name: ESP-IDF build (${{ matrix.board }})
-        uses: espressif/esp-idf-ci-action@v1
+      # ESP-IDF from GitHub, cached per version and chip, instead of the espressif/idf image:
+      # Docker Hub rate-limits anonymous pulls from GitHub's shared runners (429 on auth.docker.io,
+      # every board failed on 2026-12-16).
+      - name: Cache ESP-IDF ${{ matrix.idf }} (${{ matrix.target }})
+        uses: actions/cache@v4
         with:
-          esp_idf_version: ${{ matrix.idf }}
-          target: ${{ matrix.target }}
-          path: .
-          command: >-
-            idf.py -B build_${{ matrix.board }}
-            -D SDKCONFIG=build_${{ matrix.board }}/sdkconfig
-            -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;${{ matrix.overlays }}"
+          path: |
+            ~/esp-idf-${{ matrix.idf }}
+            ~/.espressif
+          key: esp-idf-${{ matrix.idf }}-${{ matrix.target }}-${{ runner.os }}-v1
+      - name: Install ESP-IDF ${{ matrix.idf }}
+        run: |
+          d=~/esp-idf-${{ matrix.idf }}
+          if [ ! -x "$d/install.sh" ]; then
+            git clone -q --depth 1 -b ${{ matrix.idf }} --recursive --shallow-submodules \
+              https://github.com/espressif/esp-idf.git "$d"
+          fi
+          "$d/install.sh" ${{ matrix.target }}
+      - name: ESP-IDF build (${{ matrix.board }})
+        run: |
+          . ~/esp-idf-${{ matrix.idf }}/export.sh > /dev/null
+          export IDF_TARGET=${{ matrix.target }}  # as esp-idf-ci-action did
+          idf.py -B build_${{ matrix.board }} \
+            -D SDKCONFIG=build_${{ matrix.board }}/sdkconfig \
+            -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;${{ matrix.overlays }}" \
             build
       # The chip-specific defaults (sdkconfig.defaults.<target>) must really be applied
       - name: Check resolved sdkconfig
