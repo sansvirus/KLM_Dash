@@ -104,6 +104,18 @@ static void pc_link_task(void* arg) {
 		const bool usable = !overflow && n > 5;
 		n = 0;
 		overflow = false;
+		if (usable) {
+			/* wireless link settings: "klr ..." lines, answered with one "KLR {json}" line */
+			bool reboot_radio = false;
+			if (radio_link_console(line, out, sizeof(out), &reboot_radio)) {
+				uart_write_bytes(PCL_UART, out, strlen(out));
+				uart_wait_tx_done(PCL_UART, pdMS_TO_TICKS(200));
+				if (reboot_radio) {
+					esp_restart();
+				}
+				continue;
+			}
+		}
 		if (!usable || !pcl_decode_line(line, &req)) {
 			continue;
 		}

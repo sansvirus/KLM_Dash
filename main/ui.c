@@ -17,6 +17,7 @@
  */
 
 #include "ui.h"
+#include "radio_link.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -814,6 +815,27 @@ static const char* on_off(bool b) {
 	return b ? "ON" : "off";
 }
 
+/* P4 with the radio as the source: one more block under the CAN counters */
+static void append_radio_diag(char* text, size_t cap) {
+	radio_snapshot_t r;
+	radio_link_snapshot(&r);
+	if (!r.present || !r.source_radio) {
+		return;
+	}
+	const size_t n = strlen(text);
+	if (r.link) {
+		snprintf(text + n, cap - n,
+			T("\nRadio : liaison OK  RSSI %d dBm  qualite %u %%\nPaquets %lu  perdus %lu  rejetes %lu  TX echecs %lu%s"),
+			r.rssi, r.quality == 0xFF ? 0 : r.quality, (unsigned long)r.packets, (unsigned long)r.lost,
+			(unsigned long)r.rejected, (unsigned long)r.tx_fail, r.cfg_mismatch ? T("  CONFIG PASSERELLE CHANGEE") : "");
+		return;
+	}
+	const char* why = !r.c6_ok ? (r.last_err ? T("C6 sans firmware radio KLM") : T("demarrage..."))
+		: !r.started ? T("peer ou cles manquants (klr set)")
+		: T("aucun paquet de la passerelle");
+	snprintf(text + n, cap - n, T("\nRadio : %s"), why);
+}
+
 static void update_diag(void) {
 	const klm_ecu_state_t* e = &s_snap.ecu;
 	char dtc[64] = "";
@@ -824,7 +846,7 @@ static void update_diag(void) {
 		}
 	}
 	const bool proto_ok = e->proto_major == KLM_PROTOCOL_MAJOR;
-	static char text[512];
+	static char text[768];
 	if (settings()->ecu_proto == ECU_PROTO_SPEEDUINO) {
 		/* read-only: Speeduino's "Haltech" CAN broadcast, no identity, no codes, nothing sent */
 		snprintf(text, sizeof(text),
@@ -835,6 +857,7 @@ static void update_diag(void) {
 			"Trames recues %lu  %s"),
 			BOARD_NAME, s_snap.ecu_link_ok ? "OK" : T("aucune trame 0x360"),
 			(unsigned long)e->rx_good, s_snap.bus_off ? "BUS-OFF" : "");
+		append_radio_diag(text, sizeof(text));
 		set_text(diag_label, text);
 		return;
 	}
@@ -855,6 +878,7 @@ static void update_diag(void) {
 		(unsigned long)e->rx_good, (unsigned long)e->rx_crc_errors, (unsigned long)e->rx_counter_errors,
 		(unsigned long)s_snap.tx_count, (unsigned long)s_snap.tx_errors, s_snap.bus_off ? "BUS-OFF" : "",
 		on_off(e->fan1), on_off(e->fan2), on_off(e->fuel_pump), on_off(e->dfco));
+	append_radio_diag(text, sizeof(text));
 	set_text(diag_label, text);
 }
 

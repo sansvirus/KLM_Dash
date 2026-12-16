@@ -8,3 +8,10 @@ dependencies:
     version: "^2.0.2~1"
     rules:
       - if: "target == esp32p4"
+  # Wireless link (radio_link.c): ESP-Hosted 3.1.0 host side, talks to the C6 over SDIO.
+  # Taken from GitHub (commit 47edd5e, 2026-12-16), same as c6_radio/.
+  espressif/esp_hosted:
+    git: https://github.com/espressif/esp-hosted-mcu.git
+    version: 47edd5e3c7810b0f0a1a26b0aa82dc344d63103a
+    rules:
+      - if: "target == esp32p4"

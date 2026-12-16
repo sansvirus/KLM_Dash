@@ -12,3 +12,5 @@ build_preview*/
 test/test_pclink
 test/test_speeduino
 version.txt
+test/test_radio
+test/test_lang

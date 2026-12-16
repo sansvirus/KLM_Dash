@@ -136,6 +136,15 @@ static const tr_t TABLE[] = {
 	  "RX %lu   CRC %lu   counter %lu\n"
 	  "TX %lu   errors %lu  %s\n"
 	  "Fans %s/%s  pump %s  DFCO %s" },
+	/* DIAG, wireless link (radio_link.c) */
+	{ "\nRadio : liaison OK  RSSI %d dBm  qualite %u %%\nPaquets %lu  perdus %lu  rejetes %lu  TX echecs %lu%s",
+	  "\nRadio: link OK  RSSI %d dBm  quality %u %%\nPackets %lu  lost %lu  rejected %lu  TX failures %lu%s" },
+	{ "\nRadio : %s", "\nRadio: %s" },
+	{ "C6 sans firmware radio KLM", "C6 without the KLM radio firmware" },
+	{ "peer ou cles manquants (klr set)", "peer or keys missing (klr set)" },
+	{ "aucun paquet de la passerelle", "no packet from the gateway" },
+	{ "  CONFIG PASSERELLE CHANGEE", "  GATEWAY CONFIG CHANGED" },
+	{ "demarrage...", "starting..." },
 	/* pages, tiles, edit mode (ui_course_part.inc) */
 	{ "-- aucun --", "-- none --" },
 	{ "-- vide --", "-- empty --" },

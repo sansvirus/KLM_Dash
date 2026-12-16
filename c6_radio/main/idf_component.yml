@@ -1,0 +1,10 @@
+dependencies:
+  idf:
+    version: ">=5.5"
+  # ESP-Hosted 3.1.0 (espressif/esp-hosted-mcu, commit 47edd5e of 2026-12-16), taken from
+  # GitHub so the build does not need components.espressif.com.
+  espressif/esp_hosted:
+    git: https://github.com/espressif/esp-hosted-mcu.git
+    version: 47edd5e3c7810b0f0a1a26b0aa82dc344d63103a
+  klm_radio_msg:
+    path: ../../components/klm_radio_msg

@@ -19,4 +19,12 @@ config KLM_BOARD_WAVESHARE_P4_LCD7B
 
 endchoice
 
+config KLM_RADIO_C6
+    bool "Wireless link to the ECU through the on-board ESP32-C6 (KLM wireless gateway, ESP-NOW)"
+    depends on KLM_BOARD_WAVESHARE_P4_LCD7B
+    default y
+    help
+        Needs the c6_radio firmware on the C6 and a KLM wireless gateway on the ECU side.
+        Off at run time until "klr set source=radio ..." is entered on the console.
+
 endmenu

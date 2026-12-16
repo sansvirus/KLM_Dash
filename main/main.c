@@ -5,6 +5,7 @@
 
 #include "board.h"
 #include "can_link.h"
+#include "radio_link.h"
 #include "dash_state.h"
 #include "esp_check.h"
 #include "esp_log.h"
@@ -101,6 +102,10 @@ void app_main(void) {
 
 	/* After board_init(): on the Waveshare the CH422G has switched GPIO19/20 from USB to CAN. */
 	ESP_ERROR_CHECK(can_link_start(KLM_DEFAULT_BASE_ID));
+	/* P4 only: ESP-NOW link through the on-board C6, if "klr set source=radio" was entered */
+	if (radio_link_start(KLM_DEFAULT_BASE_ID) != ESP_OK) {
+		ESP_LOGE("main", "radio link not started");
+	}
 
 	/* KLM Studio: page editing from a PC over the USB-UART port (after the UI exists). */
 	pc_link_start();

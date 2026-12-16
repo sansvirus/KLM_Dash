@@ -88,24 +88,55 @@ jobs:
             build_${{ matrix.board }}/flasher_args.json
             build_${{ matrix.board }}/sdkconfig
 
+  # Firmware for the ESP32-C6 co-processor of the Waveshare P4 boards (wireless link, c6_radio/).
+  # Flashed once through the C6's own UART port, not by KLM Studio: separate asset name.
+  c6-radio:
+    runs-on: ubuntu-latest
+    needs: protocol-tests
+    steps:
+      - uses: actions/checkout@v4
+      - name: ESP-IDF build (c6_radio)
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5.5
+          target: esp32c6
+          path: c6_radio
+          command: idf.py build
+      - name: Check resolved sdkconfig
+        run: |
+          for opt in CONFIG_IDF_TARGET=\"esp32c6\" CONFIG_ESP_HOSTED_CP_FEAT_PEER_DATA=y CONFIG_EH_TRANSPORT_CP_SDIO=y CONFIG_ESP_WIFI_ENABLED=y; do
+            grep -qx "$opt" c6_radio/sdkconfig || { echo "missing $opt"; exit 1; }
+            echo "ok $opt"
+          done
+      - name: Merged image
+        run: |
+          pip install --quiet esptool
+          cd c6_radio/build
+          python -m esptool --chip esp32c6 merge_bin -o ../../klm-c6-radio.bin @flash_args
+      - uses: actions/upload-artifact@v4
+        with:
+          name: klm-c6-radio
+          if-no-files-found: error
+          path: klm-c6-radio.bin
+
   # Tag vX.Y.Z -> GitHub release with one merged image per board, read by KLM Studio
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    needs: firmware
+    needs: [firmware, c6-radio]
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          pattern: klm-dash-*
+          pattern: klm-*
           merge-multiple: false
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir out
-          for d in klm-dash-*; do cp "$d/$d.bin" out/; done
+          for d in klm-dash-* klm-c6-radio; do cp "$d/$d.bin" out/; done
           (cd out && sha256sum *.bin > SHA256SUMS.txt)
           # the release may already exist (created from the GitHub web page with the tag): add the files to it
           if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
