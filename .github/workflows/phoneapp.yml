@@ -1,0 +1,38 @@
+# KLM Dash phone app (tools/phoneapp): built on every push; published to GitHub Pages only when run
+# by hand (Actions > phoneapp > Run workflow), after Settings > Pages > Source = "GitHub Actions".
+name: phoneapp
+on:
+  push:
+    paths: [ "tools/phoneapp/**", "tools/websim/**", "main/**", "components/klm_protocol/**", ".github/workflows/phoneapp.yml" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          pip install --quiet ziglang==0.17.1
+          sh tools/phoneapp/build.sh build_phoneapp
+          test -s build_phoneapp/klm_dash_phone.wasm
+          ! grep -q __BUILD__ build_phoneapp/sw.js
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build_phoneapp
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

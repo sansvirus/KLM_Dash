@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>KLM Dash</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+/* VOICE: a car instrument, quiet until something matters. IDEA: the dash fills the phone, the controls
+   sit in the black margin beside it. COLOUR: black, KL blue #0047ab for "on", signal red for demo/lost.
+   TYPE: system UI (works offline in the car). */
+:root{color-scheme:dark;--ink:#eef0f3;--dim:#8f96a1;--blue:#0047ab;--red:#e4342b;--amber:#e8a33d;--green:#2fb36b;--panel:#121418;--line:#262a31}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;
+  -webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+.app{display:flex;height:100svh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.screen{position:relative;flex:1}
+canvas{position:absolute;touch-action:none;image-rendering:auto}
+.panel{display:flex;gap:8px;padding:8px;background:var(--panel);border-left:1px solid var(--line)}
+@media (orientation:landscape){.app{flex-direction:row}.panel{flex-direction:column;width:104px}}
+@media (orientation:portrait){.app{flex-direction:column}.panel{flex-direction:row;flex-wrap:wrap;border-left:0;border-top:1px solid var(--line)}}
+.panel button{font:600 13px system-ui,sans-serif;min-height:48px;padding:6px 8px;border-radius:12px;border:1px solid var(--line);background:#1b1e24;color:var(--ink);cursor:pointer;flex:1 1 auto}
+.panel button[aria-pressed=true]{background:var(--blue);border-color:var(--blue);color:#fff}
+.panel button.demo[aria-pressed=true]{background:var(--red);border-color:var(--red)}
+.panel button:disabled{opacity:.45;cursor:default}
+.panel button:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.status{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--dim);padding:4px 2px;flex:1 1 auto;overflow-wrap:anywhere;hyphens:auto}
+.status b{display:flex;align-items:center;gap:6px;color:var(--ink);font-size:13px}
+.dot{width:10px;height:10px;border-radius:50%;background:#555;flex:none}
+.dot.ok{background:var(--green)}.dot.wait{background:var(--amber)}.dot.bad{background:var(--red)}
+@media (orientation:landscape){.status{flex:0 0 auto}.spacer{flex:1}}
+.msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--dim);background:#000}
+.msg[hidden]{display:none}
+.msg p{max-width:46ch;margin:0}
+.msg strong{color:var(--ink)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="screen" id="screen">
+    <canvas id="c" width="800" height="480" aria-label="Tableau de bord"></canvas>
+    <div class="msg" id="msg"><p>Chargement du tableau de bord…</p></div>
+  </div>
+  <div class="panel" role="toolbar" aria-label="Commandes">
+    <div class="status" aria-live="polite">
+      <b><span class="dot" id="dot"></span><span id="st">Hors ligne</span></b>
+      <span id="st2">Pas de passerelle</span>
+    </div>
+    <button id="bt" type="button">Connecter</button>
+    <button id="cmd" type="button" aria-pressed="false" hidden>Commandes ECU</button>
+    <div class="spacer"></div>
+    <button id="demo" class="demo" type="button" aria-pressed="false">Démo</button>
+    <button id="fs" type="button">Plein écran</button>
+  </div>
+</div>
+
+<script>
+{
+/* Gateway GATT service (KLM_ESP_CAN_Gateway main/gw_ble.h) */
+const SVC = '6b6c6d00-5c3a-4f6e-9a0b-6b6c6d646173';
+const CH_FRAMES = '6b6c6d01-5c3a-4f6e-9a0b-6b6c6d646173';
+const CH_CMD = '6b6c6d02-5c3a-4f6e-9a0b-6b6c6d646173';
+const CH_INFO = '6b6c6d03-5c3a-4f6e-9a0b-6b6c6d646173';
+const KEY = 'klmdash.phone.settings';
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('c'), ctx = canvas.getContext('2d'), screenEl = $('screen');
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+};
+const toB64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); };
+const fromB64 = (b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+
+let e = null, W = 800, H = 480, img = null, last = 0, saveAt = 0, savedSig = '';
+let demo = false;
+/* Bluetooth state */
+let device = null, frames = null, cmdChar = null, gwWrite = false, cmdOn = false, wantConnected = false;
+let writing = false, retryTimer = 0, wake = null, phase = 'off';
+
+function setStatus(kind, text, sub) {
+  $('dot').className = 'dot ' + kind;
+  $('st').textContent = text;
+  if (sub !== undefined) $('st2').textContent = sub;
+}
+
+/* ---------------------------------------------------------------- the dash (WebAssembly) */
+async function start() {
+  try {
+    const res = await fetch('klm_dash_phone.wasm');
+    if (!res.ok) throw new Error('fichier ' + res.status);
+    const inst = await WebAssembly.instantiate(await WebAssembly.compile(await res.arrayBuffer()), {});
+    e = inst.exports;
+    if (e._initialize) e._initialize();
+    const saved = store.get(KEY);
+    if (saved) {
+      const blob = fromB64(saved);
+      new Uint8Array(e.memory.buffer, e.sim_settings_ptr(), blob.length).set(blob);
+      e.sim_settings_set_len(blob.length);
+    }
+    savedSig = saved || '';
+    e.sim_start();
+    e.app_live(1);            /* live by default: no data until a gateway is connected, never fake values */
+    W = e.sim_width(); H = e.sim_height();
+    canvas.width = W; canvas.height = H;
+    img = ctx.createImageData(W, H);
+    fit();
+    $('msg').hidden = true;
+    last = performance.now();
+    requestAnimationFrame(loop);
+  } catch (err) {
+    $('msg').innerHTML = '<p>Le tableau de bord ne peut pas démarrer dans ce navigateur (' + err.message + ').</p>';
+  }
+}
+
+/* the dash keeps its 800×480 shape, centred in the space left by the panel */
+let box = { x: 0, y: 0, w: W, h: H };
+function fit() {
+  const r = screenEl.getBoundingClientRect();
+  const s = Math.min(r.width / W, r.height / H);
+  box = { w: W * s, h: H * s, x: (r.width - W * s) / 2, y: (r.height - H * s) / 2 };
+  Object.assign(canvas.style, { left: box.x + 'px', top: box.y + 'px', width: box.w + 'px', height: box.h + 'px' });
+}
+addEventListener('resize', fit);
+screen.orientation && screen.orientation.addEventListener && screen.orientation.addEventListener('change', fit);
+
+function loop(now) {
+  e.sim_tick(Math.max(1, Math.round(now - last))); last = now;
+  if (e.sim_frame_ready()) {
+    img.data.set(new Uint8ClampedArray(e.memory.buffer, e.sim_fb(), W * H * 4));
+    ctx.putImageData(img, 0, 0);
+  }
+  if (cmdChar && cmdOn && !writing) sendCommand();
+  if (now > saveAt) { saveAt = now + 1500; save(); showLink(); }
+  requestAnimationFrame(loop);
+}
+
+function save() {
+  const n = e.sim_settings_len(); if (!n) return;
+  const b64 = toB64(new Uint8Array(e.memory.buffer, e.sim_settings_ptr(), n));
+  if (b64 !== savedSig) { savedSig = b64; store.set(KEY, b64); }
+}
+
+let down = false;
+function touch(ev, pressed) {
+  const r = canvas.getBoundingClientRect();
+  const x = Math.round((ev.clientX - r.left) * W / r.width), y = Math.round((ev.clientY - r.top) * H / r.height);
+  e && e.sim_touch(Math.min(W - 1, Math.max(0, x)), Math.min(H - 1, Math.max(0, y)), pressed ? 1 : 0);
+}
+canvas.addEventListener('pointerdown', (ev) => { down = true; canvas.setPointerCapture(ev.pointerId); touch(ev, true); ev.preventDefault(); });
+canvas.addEventListener('pointermove', (ev) => { if (down) touch(ev, true); });
+const up = (ev) => { if (!down) return; down = false; touch(ev, false); };
+canvas.addEventListener('pointerup', up);
+canvas.addEventListener('pointercancel', up);
+canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
+
+/* ---------------------------------------------------------------- Bluetooth (Web Bluetooth) */
+function btAvailable() {
+  if (!window.isSecureContext) return 'Page non sécurisée : ouvre-la en https://';
+  if (!navigator.bluetooth) return 'Bluetooth indisponible dans ce navigateur : Chrome sur Android requis (pas sur iPhone)';
+  return '';
+}
+
+async function connect() {
+  const why = btAvailable();
+  if (why) { setStatus('bad', 'Impossible', why); return; }
+  try {
+    device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }] });
+  } catch (err) {
+    setStatus('', 'Hors ligne', err.name === 'NotFoundError' ? 'Aucune passerelle choisie' : err.message);
+    return;
+  }
+  device.addEventListener('gattserverdisconnected', onDisconnected);
+  wantConnected = true;
+  open();
+}
+
+async function open() {
+  clearTimeout(retryTimer);
+  if (!device || !wantConnected) return;
+  try {
+    phase = 'connecting';
+    setStatus('wait', 'Connexion…', device.name || 'Passerelle KLM');
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SVC);
+    phase = 'pairing';
+    setStatus('wait', 'Appairage…', 'Si le téléphone le demande, entre le code à 6 chiffres de la passerelle');
+    const raw = await (await svc.getCharacteristic(CH_INFO)).readValue();
+    const info = JSON.parse(new TextDecoder().decode(raw));
+    if (info.klm_base) e.app_set_base(info.klm_base);
+    gwWrite = info.write === true;
+    frames = await svc.getCharacteristic(CH_FRAMES);
+    frames.addEventListener('characteristicvaluechanged', onPacket);
+    await frames.startNotifications();
+    cmdChar = gwWrite ? await svc.getCharacteristic(CH_CMD) : null;
+    $('cmd').hidden = !gwWrite;
+    if (!gwWrite) setCmd(false);
+    phase = 'live';
+    if (demo) setDemo(false);
+    e.app_live(1);
+    keepAwake();
+    $('bt').textContent = 'Déconnecter';
+    setStatus('wait', 'Connecté', 'Attente des données… (fw ' + (info.fw || '?') + ')');
+  } catch (err) {
+    phase = 'retry';
+    setStatus('bad', 'Échec', (err && err.message ? err.message : String(err)) + ' · nouvel essai dans 3 s');
+    retryTimer = setTimeout(open, 3000);
+  }
+}
+
+function onPacket(ev) {
+  const v = ev.target.value;
+  const u8 = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  if (!e || u8.length > 250) return;
+  new Uint8Array(e.memory.buffer, e.app_in(), u8.length).set(u8);
+  e.app_rx(u8.length, 0);   /* Web Bluetooth gives no RSSI for a connected device */
+}
+
+function onDisconnected() {
+  frames = null; cmdChar = null;
+  if (wantConnected) {
+    phase = 'retry';
+    setStatus('bad', 'Liaison perdue', 'Reconnexion…');
+    retryTimer = setTimeout(open, 1000);
+  } else {
+    phase = 'off';
+    setStatus('', 'Hors ligne', 'Pas de passerelle');
+  }
+}
+
+function disconnect() {
+  wantConnected = false;
+  clearTimeout(retryTimer);
+  setCmd(false);
+  $('cmd').hidden = true;
+  if (device && device.gatt.connected) device.gatt.disconnect();
+  else onDisconnected();
+  $('bt').textContent = 'Connecter';
+  releaseWake();
+}
+
+/* link quality from the decoder itself (sequence numbers, 300 ms timeout), refreshed every 1.5 s */
+function showLink() {
+  if (phase !== 'live' || demo) return;
+  if (e.app_link()) {
+    const q = e.app_quality();
+    setStatus('ok', 'En direct', (q === 255 ? '' : 'qualité ' + q + ' % · ') + e.app_packets() + ' paquets, ' + e.app_lost() + ' perdus');
+  } else {
+    setStatus('bad', 'Pas de données', e.app_packets() ? 'Plus rien depuis 300 ms' : 'La passerelle n\'envoie rien : ECU allumé ?');
+  }
+}
+
+/* commands (cruise, launch...): one write at a time, the decoder groups them like the radio does */
+function sendCommand() {
+  const n = e.app_tx_poll();
+  if (!n) return;
+  const pkt = new Uint8Array(e.memory.buffer, e.app_out(), n).slice();
+  writing = true;
+  cmdChar.writeValueWithoutResponse(pkt).catch(() => {}).finally(() => { writing = false; });
+}
+
+function setCmd(on) {
+  cmdOn = on && gwWrite;
+  $('cmd').setAttribute('aria-pressed', cmdOn);
+  e && e.app_set_write(cmdOn ? 1 : 0);
+}
+
+/* ---------------------------------------------------------------- demo, screen, fullscreen */
+function setDemo(on) {
+  demo = on;
+  $('demo').setAttribute('aria-pressed', on);
+  e.app_live(on ? 0 : 1);
+  if (on) { setCmd(false); setStatus('bad', 'Démo', 'Valeurs fictives, pas l\'ECU'); }
+  else if (phase !== 'live') setStatus('', 'Hors ligne', 'Pas de passerelle');
+}
+
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } } catch (err) {}
+}
+function releaseWake() { if (wake) { wake.release(); wake = null; } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && phase === 'live') keepAwake(); });
+
+$('bt').addEventListener('click', () => { if (wantConnected) disconnect(); else connect(); });
+$('cmd').addEventListener('click', () => {
+  if (!cmdOn && !confirm('Autoriser le téléphone à envoyer les commandes du dash (cruise, launch…) à l\'ECU ?')) return;
+  setCmd(!cmdOn);
+});
+$('demo').addEventListener('click', () => setDemo(!demo));
+$('fs').addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement) { await document.exitFullscreen(); return; }
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape').catch(() => {});
+  } catch (err) {}
+  setTimeout(fit, 300);
+});
+
+{ const why = btAvailable(); if (why) { $('bt').disabled = true; setStatus('bad', 'Pas de Bluetooth', why); } }
+if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+start();
+}
+</script>
+</body>
+</html>
