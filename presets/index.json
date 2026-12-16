@@ -6,6 +6,8 @@
      "description": "Les pages d'usine du dash : COURSE (compte-tours + 9 valeurs), MODES (ALS / launch / TC), TEMP, EGT et CRUISE. Style relief."},
     {"id": "cadrans", "name": "Cadrans sombre", "file": "cadrans.klmdash", "preview": "cadrans.png", "min_settings_version": 6,
      "description": "Page 1 « JAUGES » en cadrans ronds façon epicEFI : compte-tours rond au centre, batterie, essence, huile et MAP en aiguilles, 8 petites valeurs. Style sombre. Pages 2 à 5 d'usine."},
+    {"id": "classique", "name": "Classique", "file": "classique.klmdash", "preview": "classique.png", "min_settings_version": 7,
+     "description": "Look de compteur analogique : cadrans noirs à chiffres blancs, cerclages argent, aiguilles orange. Compte-tours au centre (vitesse et rapport en bas à droite), température d'eau et pression d'huile en grand, batterie, essence, huile et lambda autour. Avec un firmware du dash plus ancien, le style Relief s'affiche à la place."},
     {"id": "cadrans_sans_led", "name": "Cadrans sombre sans LED", "file": "cadrans_sans_led.klmdash", "preview": "cadrans_sans_led.png", "min_settings_version": 7,
      "description": "Comme « Cadrans sombre », sans la rangée de LED de shift au-dessus du compte-tours rond : le cercle rouge clignote toujours au régime de passage. Avec un firmware du dash plus ancien, les LED restent affichées."},
     {"id": "piste", "name": "Piste", "file": "piste.klmdash", "preview": "piste.png", "min_settings_version": 6,

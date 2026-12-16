@@ -60,6 +60,10 @@
 /* dark style (STYLE_DARK): the epicEFI dash look, grey tiles without category colours */
 #define C_DARK_TILE HEX(0x2B2B2B)
 #define C_DARK_TITLE HEX(0xBEBEBE)
+/* classic style (STYLE_CLASSIC): black faces, silver frames, warm needles */
+#define C_CLASSIC_TILE HEX(0x101010)
+#define C_CLASSIC_FRAME HEX(0x8C8C8C)
+#define C_CLASSIC_NEEDLE HEX(0xF2602A)
 
 /* Share Tech (SIL OFL 1.1, fonts/OFL-ShareTech.txt): 56 and 80 hold digits and - + . , : N R only */
 LV_FONT_DECLARE(font_sharetech_16);
@@ -204,12 +208,17 @@ static bool relief_on(void) {
 	return settings()->flat_style == STYLE_RELIEF;
 }
 
+/* dark tile layout: the dark style and the classic one (which only adds silver frames and analog dials) */
 static bool dark_on(void) {
-	return settings()->flat_style == STYLE_DARK;
+	return settings()->flat_style == STYLE_DARK || settings()->flat_style == STYLE_CLASSIC;
+}
+
+static bool classic_on(void) {
+	return settings()->flat_style == STYLE_CLASSIC;
 }
 
 static const char* style_name(void) {
-	return T(dark_on() ? "Sombre" : relief_on() ? "Relief" : "Plat");
+	return T(classic_on() ? "Classique" : dark_on() ? "Sombre" : relief_on() ? "Relief" : "Plat");
 }
 
 /*
@@ -424,9 +433,10 @@ static void tile_update(tile_t* t, bool hide_if_absent) {
 	/* An alarm tile flashes: solid red, then outlined, at 2.5 Hz. */
 	const bool flash = alarm && FLASH_SLOW;
 	const bool dark = dark_on();
-	set_bg(t->box, &t->bg_cache, alarm && !flash ? C_ALARM_BG : (dark ? C_DARK_TILE : C_TILE), 0);
-	set_border(t->box, &t->border_cache, alarm ? C_ALARM_BORDER : (dark ? C_DARK_TILE : HEX(CAT[c->cat].border)));
-	if (dark && (lv_obj_get_style_border_width(t->box, 0) != 0) != alarm) {
+	set_bg(t->box, &t->bg_cache, alarm && !flash ? C_ALARM_BG : (classic_on() ? C_CLASSIC_TILE : dark ? C_DARK_TILE : C_TILE), 0);
+	const bool classic = classic_on();
+	set_border(t->box, &t->border_cache, alarm ? C_ALARM_BORDER : (classic ? C_CLASSIC_FRAME : dark ? C_DARK_TILE : HEX(CAT[c->cat].border)));
+	if (dark && !classic && (lv_obj_get_style_border_width(t->box, 0) != 0) != alarm) {
 		lv_obj_set_style_border_width(t->box, alarm ? 2 : 0, 0); /* dark style: a border only in alarm */
 	}
 	set_fg(t->title, &t->title_cache, alarm ? C_ALARM_FG : (dark ? C_DARK_TITLE : HEX(CAT[c->cat].title)));
@@ -446,8 +456,8 @@ static void tile_dark_layout(tile_t* t, bool big) {
 	}
 	lv_obj_add_flag(t->unit, LV_OBJ_FLAG_HIDDEN);
 	lv_obj_add_flag(t->bar, LV_OBJ_FLAG_HIDDEN);
-	/* no border in this style (it had the tile's colour): one rounded shape less per redraw */
-	lv_obj_set_style_border_width(t->box, 0, 0);
+	/* dark: no border (it had the tile's colour), one rounded shape less per redraw; classic: a silver frame */
+	lv_obj_set_style_border_width(t->box, classic_on() ? 2 : 0, 0);
 	lv_obj_set_style_text_font(t->title, big ? &font_sharetech_22 : &font_sharetech_16, 0);
 	lv_obj_set_size(t->title, lv_pct(100), lv_font_get_line_height(big ? &font_sharetech_22 : &font_sharetech_16));
 	lv_obj_set_style_text_align(t->title, LV_TEXT_ALIGN_CENTER, 0);
@@ -671,7 +681,7 @@ static void unit_cb(lv_event_t* e) {
 /* Relief -> flat -> dark: rebuilds the pages, toggles the persistent objects (tabs, bottom bar). */
 static void style_cb(lv_event_t* e) {
 	dash_settings_t* st = settings();
-	st->flat_style = (uint8_t)((st->flat_style + 1) % (STYLE_DARK + 1)); /* Relief -> Plat -> Sombre */
+	st->flat_style = (uint8_t)((st->flat_style + 1) % (STYLE_LAST + 1)); /* Relief -> Plat -> Sombre -> Classique */
 	settings_save(st);
 	lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), style_name());
 	for (int i = 0; i < PAGE_COUNT; i++) {
