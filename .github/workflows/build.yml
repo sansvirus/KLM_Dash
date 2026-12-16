@@ -78,6 +78,7 @@ jobs:
           python -m esptool --chip ${{ matrix.target }} merge_bin -o ../klm-dash-${{ matrix.board }}.bin @flash_args
       - uses: actions/upload-artifact@v4
         with:
+          retention-days: 3   # build output only; releases keep their own copy
           name: klm-dash-${{ matrix.board }}
           if-no-files-found: error
           path: |
