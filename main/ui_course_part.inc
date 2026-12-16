@@ -955,7 +955,7 @@ static void tach_range(gauge_t* g, float limit) {
 	}
 }
 
-static void build_tach(lv_obj_t* parent, item_view_t* v, int w, int h) {
+static void build_tach(lv_obj_t* parent, item_view_t* v, const layout_item_t* it, int w, int h) {
 	gauge_t* g = &v->gauge;
 	memset(g, 0, sizeof(*g));
 	g->tach = true;
@@ -967,8 +967,9 @@ static void build_tach(lv_obj_t* parent, item_view_t* v, int w, int h) {
 	lv_obj_set_style_bg_opa(v->root, LV_OPA_TRANSP, 0);
 	const int d = (w < h ? w : h) - 2;
 	lv_obj_t* disc = gauge_disc(v->root, g, d);
-	const int spare = h - d; /* tall tiles: shift lights above, digital rpm below */
-	const int top = spare >= 70 ? 34 : 0;
+	const int spare = h - d; /* tall tiles: shift lights above (unless turned off), digital rpm below */
+	const bool leds = it->led != TACH_NO_LEDS;
+	const int top = leds && spare >= 70 ? 34 : 0;
 	lv_obj_align(disc, LV_ALIGN_TOP_MID, 0, top + (spare - top - (spare >= 70 ? 34 : 0)) / 2);
 	const int R = g->r;
 	/* the epicEFI name, km/h and RPM x1000 are painted with the dial (gauge_paint) */
@@ -1072,7 +1073,7 @@ static void rebuild_grid(int p) {
 			build_dial(g->page, v, it, w, h);
 			break;
 		case ITEM_TACH:
-			build_tach(g->page, v, w, h);
+			build_tach(g->page, v, it, w, h);
 			break;
 		case ITEM_BUTTON:
 			action_btn_create(&v->btn, g->page, w, h, it->h >= 2 || it->w >= 2);
@@ -1247,7 +1248,7 @@ static const char* panel_default_name(void) {
 	switch (it->type) {
 	case ITEM_VALUE:
 	case ITEM_DIAL: return channel_get((uint8_t)it->id)->name;
-	case ITEM_TACH: return "Compte-tours rond";
+	case ITEM_TACH: return it->led == TACH_NO_LEDS ? "Compte-tours rond sans LED" : "Compte-tours rond";
 	case ITEM_BUTTON: {
 		const action_t* a = action_get(it->id);
 		return a ? a->name : "-- vide --";
@@ -1281,7 +1282,10 @@ static void panel_refresh(void) {
 		snprintf(buf, sizeof(buf), "%u x %u", it->w, it->h);
 		lv_label_set_text(s_panel_size, buf);
 	}
-	if (s_panel_led) {
+	if (s_panel_led && it->type == ITEM_TACH) {
+		lv_label_set_text(s_panel_led, T(it->led == TACH_NO_LEDS ? "LED de shift : non" : "LED de shift : oui"));
+		lv_label_set_text(lv_obj_get_child(s_panel_led_btn, 0), T(it->led == TACH_NO_LEDS ? "Afficher" : "Masquer"));
+	} else if (s_panel_led) {
 		const indicator_t* ind = indicator_get(it->led);
 		snprintf(buf, sizeof(buf), T("Voyant : %s"), T(ind ? ind->name : "aucun"));
 		lv_label_set_text(s_panel_led, buf);
@@ -1317,6 +1321,12 @@ static void panel_left_fill(void) {
 	const uint8_t kind = s_panel_item.type == ITEM_BUTTON ? CHOOSE_ACTION
 		: s_panel_item.type == ITEM_STATUS ? CHOOSE_STATUS : CHOOSE_VALUE;
 	chooser_create(s_panel_left, PANEL_LEFT_W, h, kind, s_panel_item.id, panel_chooser_changed, false);
+}
+
+static void panel_tach_leds_cb(lv_event_t* e) {
+	(void)e;
+	s_panel_item.led = s_panel_item.led == TACH_NO_LEDS ? 0 : TACH_NO_LEDS;
+	panel_refresh();
 }
 
 static void panel_led_mode_cb(lv_event_t* e) {
@@ -1553,6 +1563,17 @@ static void build_panel(const char* title) {
 		lv_label_set_long_mode(s_panel_led, LV_LABEL_LONG_DOT);
 		s_panel_led_btn = pill_button(lr, "Voyant", 110, 42, HEX(0x042C53));
 		lv_obj_add_event_cb(s_panel_led_btn, panel_led_mode_cb, LV_EVENT_CLICKED, NULL);
+	}
+	if (s_panel_item.type == ITEM_TACH) {
+		/* the 10 shift lights above the dial: on / off (the red rim still flashes at the shift point) */
+		lv_obj_t* lr = row(right, 300, 44, 6);
+		lv_obj_set_flex_flow(lr, LV_FLEX_FLOW_ROW);
+		lv_obj_set_flex_align(lr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+		s_panel_led = label(lr, &lv_font_montserrat_16, C_TEXT, "");
+		lv_obj_set_width(s_panel_led, 180);
+		lv_label_set_long_mode(s_panel_led, LV_LABEL_LONG_DOT);
+		s_panel_led_btn = pill_button(lr, "Masquer", 110, 42, HEX(0x042C53));
+		lv_obj_add_event_cb(s_panel_led_btn, panel_tach_leds_cb, LV_EVENT_CLICKED, NULL);
 	}
 	if (s_panel_item.type == ITEM_VALUE || s_panel_item.type == ITEM_DIAL) {
 		/* a dial draws its alarms as red zones on the rim */
@@ -1844,6 +1865,12 @@ static void add_tach_cb(lv_event_t* e) {
 	add_item(it);
 }
 
+static void add_tach_noled_cb(lv_event_t* e) {
+	(void)e;
+	layout_item_t it = { .type = ITEM_TACH, .w = 2, .h = 4, .led = TACH_NO_LEDS, .alarm_lo = NAN, .alarm_hi = NAN };
+	add_item(it);
+}
+
 /* "+ Jauge": the rev counters, the gear tile and the round dial share one button. */
 static void gauge_pick_cb(lv_event_t* e) {
 	lv_event_cb_t cb = (lv_event_cb_t)lv_event_get_user_data(e);
@@ -1853,15 +1880,15 @@ static void gauge_pick_cb(lv_event_t* e) {
 
 static void add_gauge_cb(lv_event_t* e) {
 	(void)e;
-	lv_obj_t* panel = modal_open(520, 330);
+	lv_obj_t* panel = modal_open(520, 344);
 	lv_obj_t* t = label(panel, &lv_font_montserrat_28, C_TEXT, "Ajouter une jauge");
 	lv_obj_align(t, LV_ALIGN_TOP_LEFT, 6, 0);
-	lv_obj_t* col = row(panel, 490, 250, 10);
+	lv_obj_t* col = row(panel, 490, 264, 10);
 	lv_obj_align(col, LV_ALIGN_BOTTOM_MID, 0, 0);
 	lv_obj_set_flex_flow(col, LV_FLEX_FLOW_ROW_WRAP);
 	static const struct { const char* text; lv_event_cb_t cb; } k[] = {
-		{ "Cadran rond", add_dial_cb }, { "Compte-tours rond", add_tach_cb },
-		{ "Barre RPM", add_rpm_cb }, { "Rapport + vitesse", add_gear_cb },
+		{ "Compte-tours rond", add_tach_cb }, { "C.-tours sans LED", add_tach_noled_cb },
+		{ "Cadran rond", add_dial_cb }, { "Barre RPM", add_rpm_cb }, { "Rapport + vitesse", add_gear_cb },
 	};
 	for (size_t i = 0; i < sizeof(k) / sizeof(k[0]); i++) {
 		lv_obj_add_event_cb(pill_button(col, k[i].text, 235, 56, HEX(0x042C53)), gauge_pick_cb, LV_EVENT_CLICKED, (void*)k[i].cb);

@@ -337,7 +337,9 @@ static void validate(dash_settings_t* s) {
 			if (it->type == ITEM_STATUS && !indicator_get(it->id)) {
 				it->id = 1;
 			}
-			if (it->type != ITEM_VALUE || !indicator_get(it->led)) {
+			if (it->type == ITEM_TACH) {
+				it->led = it->led == TACH_NO_LEDS ? TACH_NO_LEDS : 0;
+			} else if (it->type != ITEM_VALUE || !indicator_get(it->led)) {
 				it->led = 0;
 			}
 		}

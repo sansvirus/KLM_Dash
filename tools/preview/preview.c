@@ -237,6 +237,34 @@ int main(void) {
 			save("gauges_dark_b.ppm");
 		}
 	}
+	/* the same page with the rev counter's shift lights turned off, in the three styles */
+	{
+		layout_t* l = &settings()->pages[2];
+		int t = 0;
+		for (int i = 0; i < l->count; i++) {
+			if (l->items[i].type == ITEM_TACH) t = i;
+		}
+		l->items[t].led = TACH_NO_LEDS;
+		static const char* const noled_files[3] = { "gauges_relief_noled.ppm", "gauges_flat_noled.ppm", "gauges_dark_noled.ppm" };
+		for (int st = 2; st >= 0; st--) {
+			settings()->flat_style = (uint8_t)st;
+			for (int i = 0; i < PAGE_COUNT; i++) gloss_show(s_tabs[i].gloss, relief_on());
+			for (int i = 0; i < BAR_SLOTS; i++) gloss_show(s_bar[i].gloss, relief_on());
+			rebuild_all_grids();
+			run(1500);
+			save(noled_files[st]);
+		}
+		settings()->flat_style = STYLE_DARK;
+		rebuild_all_grids();
+		enter_edit();
+		run(400);
+		open_item_panel(t);
+		run(300);
+		save("tach_panel.ppm");
+		modal_close();
+		exit_edit_cb(NULL);
+		l->items[t].led = 0;
+	}
 	settings()->flat_style = STYLE_DARK;
 	rebuild_all_grids();
 	enter_edit();
