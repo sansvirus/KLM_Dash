@@ -43,6 +43,11 @@ static const tr_t TABLE[] = {
 	{ "Temp boite", "Gearbox temp" },
 	{ "Temp ECU", "ECU temp" },
 	{ "Map ETB", "ETB map" },
+	{ "Temps inj", "Inj time" },
+	{ "Temps inj et.2", "Inj time st.2" },
+	{ "Duty inj", "Inj duty" },
+	{ "Duty inj et.2", "Inj duty st.2" },
+	{ "Phase inj", "Inj timing" },
 	/* channel categories (ui_course_part.inc) and action / indicator groups (actions.c) */
 	{ "Moteur", "Engine" },
 	{ "Melange", "Mixture" },

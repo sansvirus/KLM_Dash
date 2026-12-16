@@ -28,6 +28,11 @@ FIELD_GETTER(g_fuellvl, fuel_level_pct)
 FIELD_GETTER(g_als_time, als_time_left_s)
 FIELD_GETTER(g_als_cut, als_cut_pct)
 FIELD_GETTER(g_als_timing, als_timing_deg)
+FIELD_GETTER(g_inj_pw, inj_pw_ms)
+FIELD_GETTER(g_inj_pw2, inj_pw2_ms)
+FIELD_GETTER(g_inj_duty, inj_duty_pct)
+FIELD_GETTER(g_inj_duty2, inj_duty2_pct)
+FIELD_GETTER(g_inj_timing, inj_timing_deg)
 
 static float g_tc_trim(const klm_ecu_state_t* s) { return (float)s->tc_trim; }
 
@@ -119,6 +124,12 @@ static const channel_t s_channels[CH_COUNT] = {
 	[CH_EGT_MAX] = { "EGT max", "C", "%.0f", CAT_TEMP, 0, 1100, OFF, 950, 10, g_egt_max },
 	[CH_AFR_TRIM] = { "Trim lambda", "lambda", "%+.3f", CAT_MIXTURE, -0.2f, 0.2f, OFF, OFF, 0.01f, g_afr_trim },
 	[CH_ETB_MAP] = { "Map ETB", "", "%.0f", CAT_ENGINE, 0, 4, OFF, OFF, 1, g_etb_map },
+	/* v1.2, B+0x0E: duty alarm at 85 % by default (injectors near their limit), editable */
+	[CH_INJ_PW] = { "Temps inj", "ms", "%.2f", CAT_FUEL, 0, 25, OFF, OFF, 0.5f, g_inj_pw },
+	[CH_INJ_PW2] = { "Temps inj et.2", "ms", "%.2f", CAT_FUEL, 0, 25, OFF, OFF, 0.5f, g_inj_pw2 },
+	[CH_INJ_DUTY] = { "Duty inj", "%", "%.0f", CAT_FUEL, 0, 100, OFF, 85, 1, g_inj_duty },
+	[CH_INJ_DUTY2] = { "Duty inj et.2", "%", "%.0f", CAT_FUEL, 0, 100, OFF, 85, 1, g_inj_duty2 },
+	[CH_INJ_TIMING] = { "Phase inj", "deg", "%.0f", CAT_FUEL, -360, 720, OFF, OFF, 10, g_inj_timing },
 };
 
 /* ------------------------------------------------------------------ display units */
