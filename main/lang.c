@@ -101,6 +101,7 @@ static const tr_t TABLE[] = {
 	/* status bar, DIAG (ui.c) */
 	{ "LIEN", "LINK" },
 	{ "Sombre", "Dark" },
+	{ "Classique", "Classic" },
 	{ "Plat", "Flat" },
 	{ "Pression %s", "Pressure %s" },
 	{ "Melange AFR", "Mixture AFR" },

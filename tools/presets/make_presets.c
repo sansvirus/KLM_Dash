@@ -93,6 +93,21 @@ static void p_cadrans_sans_led(dash_settings_t* s) {
 	no_shift_lights(s, 0);
 }
 
+/* 2c. classic analog look: rev counter between two big dials, silver bezels, no shift lights */
+static void p_classique(dash_settings_t* s) {
+	settings_defaults(s);
+	clear_page(s, 0, "BORD");
+	dial(s, 0, CH_T_CLT, 0, 0, 2, 2);
+	place(s, 0, item(ITEM_TACH, 0, 2, 0, 2, 4));
+	dial(s, 0, CH_OIL_PRESS, 4, 0, 2, 2);
+	dial(s, 0, CH_VBATT, 0, 2, 1, 2);
+	dial(s, 0, CH_FUEL_PRESS, 1, 2, 1, 2);
+	dial(s, 0, CH_T_OIL, 4, 2, 1, 2);
+	dial(s, 0, CH_LAMBDA1, 5, 2, 1, 2);
+	no_shift_lights(s, 0);
+	s->flat_style = STYLE_CLASSIC;
+}
+
 static void p_piste(dash_settings_t* s) {
 	settings_defaults(s);
 	clear_page(s, 0, "PISTE");
@@ -191,6 +206,9 @@ static const preset_t PRESETS[] = {
 	{ "cadrans", "Cadrans sombre",
 	  "Page 1 « JAUGES » en cadrans ronds façon epicEFI : compte-tours rond au centre, batterie, essence, huile et MAP en aiguilles, 8 petites valeurs. Style sombre. Pages 2 à 5 d'usine.",
 	  p_cadrans },
+	{ "classique", "Classique",
+	  "Look de compteur analogique : cadrans noirs à chiffres blancs, cerclages argent, aiguilles orange. Compte-tours au centre (vitesse et rapport en bas à droite), température d'eau et pression d'huile en grand, batterie, essence, huile et lambda autour. Avec un firmware du dash plus ancien, le style Relief s'affiche à la place.",
+	  p_classique },
 	{ "cadrans_sans_led", "Cadrans sombre sans LED",
 	  "Comme « Cadrans sombre », sans la rangée de LED de shift au-dessus du compte-tours rond : le cercle rouge clignote toujours au régime de passage. Avec un firmware du dash plus ancien, les LED restent affichées.",
 	  p_cadrans_sans_led },

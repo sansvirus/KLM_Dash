@@ -223,8 +223,8 @@ int main(void) {
 	settings_preset_gauges(settings(), 2);
 	lv_tabview_set_active(s_tabview, 2, LV_ANIM_OFF);
 	update_status_bar();
-	static const char* const style_files[3] = { "gauges_relief.ppm", "gauges_flat.ppm", "gauges_dark.ppm" };
-	for (int st = 2; st >= 0; st--) {
+	static const char* const style_files[4] = { "gauges_relief.ppm", "gauges_flat.ppm", "gauges_dark.ppm", "gauges_classic.ppm" };
+	for (int st = STYLE_CLASSIC; st >= 0; st--) {
 		settings()->flat_style = (uint8_t)st;
 		for (int i = 0; i < PAGE_COUNT; i++) gloss_show(s_tabs[i].gloss, relief_on());
 		for (int i = 0; i < BAR_SLOTS; i++) gloss_show(s_bar[i].gloss, relief_on());

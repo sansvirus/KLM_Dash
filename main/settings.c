@@ -344,7 +344,7 @@ void settings_validate(dash_settings_t* s) {
 			}
 		}
 	}
-	if (s->flat_style > STYLE_DARK) {
+	if (s->flat_style > STYLE_LAST) {
 		s->flat_style = 0;
 	}
 	if (s->lang >= LANG_COUNT) {

@@ -23,6 +23,8 @@
 #define STYLE_RELIEF 0
 #define STYLE_FLAT 1
 #define STYLE_DARK 2 /* grey tiles without colours, Share Tech digits (look of the epicEFI dash) */
+#define STYLE_CLASSIC 3 /* analog look: black dials, white numbers, silver bezels, full needles; tiles as dark */
+#define STYLE_LAST STYLE_CLASSIC
 #define PAGE_NAME_LEN 10    /* 9 characters + NUL */
 #define SETTINGS_VERSION_CURRENT 6 /* blob version, also sent to KLM Studio (pc_link_server.c) */
 
