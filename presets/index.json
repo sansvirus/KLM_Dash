@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "settings_version": 6,
+  "presets": [
+    {"id": "origine", "name": "Origine KLM", "file": "origine.klmdash", "preview": "origine.png",
+     "description": "Les pages d'usine du dash : COURSE (compte-tours + 9 valeurs), MODES (ALS / launch / TC), TEMP, EGT et CRUISE. Style relief."},
+    {"id": "cadrans", "name": "Cadrans sombre", "file": "cadrans.klmdash", "preview": "cadrans.png",
+     "description": "Page 1 « JAUGES » en cadrans ronds façon epicEFI : compte-tours rond au centre, batterie, essence, huile et MAP en aiguilles, 8 petites valeurs. Style sombre. Pages 2 à 5 d'usine."},
+    {"id": "piste", "name": "Piste", "file": "piste.klmdash", "preview": "piste.png",
+     "description": "Pour le circuit : barre de régime et grand rapport engagé, pression et température d'huile, eau, lambda, essence, batterie, EGT, air. Page 5 « PIT » avec les trois niveaux du pit limiter."},
+    {"id": "turbo", "name": "Turbo", "file": "turbo.klmdash", "preview": "turbo.png",
+     "description": "Pour les moteurs suralimentés : compte-tours rond, MAP et consigne de boost, lambda et EGT max en aiguilles, températures d'admission et de sortie compresseur, avance, pressions. Style sombre."},
+    {"id": "route", "name": "Route", "file": "route.klmdash", "preview": "route.png",
+     "description": "Pour rouler au quotidien : vitesse en grand, régime, niveau d'essence, eau, huile, batterie, état et consigne du cruise. Style plat."},
+    {"id": "diag", "name": "Diagnostic moteur", "file": "diag.klmdash", "preview": "diag.png",
+     "description": "Pour la mise au point : régime et 11 valeurs moteur sur la page 1 (MAP, papillon, lambdas et cible, trim, avance, températures, pressions), 16 voyants d'état sur la page 2 (coupure, CEL, liaison, pompe, ventilos, DFCO, launch, ALS, TC...). Style plat."}
+  ]
+}
