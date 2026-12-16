@@ -70,6 +70,14 @@ static void p_origine(dash_settings_t* s) {
 	settings_defaults(s);
 }
 
+/* the rev counter of page `page` without its shift lights */
+static void no_shift_lights(dash_settings_t* s, int page) {
+	layout_t* l = &s->pages[page];
+	for (int i = 0; i < l->count; i++) {
+		if (l->items[i].type == ITEM_TACH) l->items[i].led = TACH_NO_LEDS;
+	}
+}
+
 /* 2. the round gauges model on page 1, dark style (as examples/KLM_cadrans_sombre.klmdash, tab renamed) */
 static void p_cadrans(dash_settings_t* s) {
 	settings_defaults(s);
@@ -79,6 +87,12 @@ static void p_cadrans(dash_settings_t* s) {
 }
 
 /* 3. track: rev bar and a big gear, the six values that matter on a lap */
+/* 2b. the same without the 10 shift lights above the rev counter (the rim still flashes red) */
+static void p_cadrans_sans_led(dash_settings_t* s) {
+	p_cadrans(s);
+	no_shift_lights(s, 0);
+}
+
 static void p_piste(dash_settings_t* s) {
 	settings_defaults(s);
 	clear_page(s, 0, "PISTE");
@@ -177,6 +191,9 @@ static const preset_t PRESETS[] = {
 	{ "cadrans", "Cadrans sombre",
 	  "Page 1 « JAUGES » en cadrans ronds façon epicEFI : compte-tours rond au centre, batterie, essence, huile et MAP en aiguilles, 8 petites valeurs. Style sombre. Pages 2 à 5 d'usine.",
 	  p_cadrans },
+	{ "cadrans_sans_led", "Cadrans sombre sans LED",
+	  "Comme « Cadrans sombre », sans la rangée de LED de shift au-dessus du compte-tours rond : le cercle rouge clignote toujours au régime de passage. Avec un firmware du dash plus ancien, les LED restent affichées.",
+	  p_cadrans_sans_led },
 	{ "piste", "Piste",
 	  "Pour le circuit : barre de régime et grand rapport engagé, pression et température d'huile, eau, lambda, essence, batterie, EGT, air. Page 5 « PIT » avec les trois niveaux du pit limiter.",
 	  p_piste },
@@ -206,7 +223,9 @@ int main(int argc, char** argv) {
 	snprintf(path, sizeof(path), "%s/index.json", dir);
 	FILE* idx = fopen(path, "w");
 	if (!idx) return 1;
-	fprintf(idx, "{\n  \"format\": 1,\n  \"settings_version\": %d,\n  \"presets\": [\n", PCL_SETTINGS_VERSION);
+	/* format 2 adds per preset the oldest wire version that shows it fully (KLM Studio 1.x reads
+	   format 1 and 2 and ignores unknown keys, so new keys can be added without a new Studio) */
+	fprintf(idx, "{\n  \"format\": 2,\n  \"settings_version\": %d,\n  \"presets\": [\n", PCL_SETTINGS_VERSION);
 	const int n = (int)(sizeof(PRESETS) / sizeof(PRESETS[0]));
 	for (int k = 0; k < n; k++) {
 		const preset_t* p = &PRESETS[k];
@@ -228,17 +247,21 @@ int main(int argc, char** argv) {
 		if (!pcl_settings_decode(buf, len, &r)) die("does not decode", 0, 0, 0);
 		dash_settings_t out;
 		pcs_from_wire(&r, &s, &out);
-		int items = 0;
+		int items = 0, needs = PCL_SETTINGS_VERSION_MIN;
+		settings_validate(&out);
 		for (int pg = 0; pg < USER_PAGES; pg++) {
 			if (out.pages[pg].count != s.pages[pg].count) die("item lost by the dash", pg, 0, 0);
 			for (int i = 0; i < out.pages[pg].count; i++) {
 				const layout_item_t* a = &s.pages[pg].items[i];
 				const layout_item_t* b = &out.pages[pg].items[i];
-				if (a->type != b->type || a->id != b->id || a->x != b->x || a->y != b->y || a->w != b->w || a->h != b->h)
+				if (a->type != b->type || a->id != b->id || a->x != b->x || a->y != b->y || a->w != b->w || a->h != b->h || a->led != b->led)
 					die("item changed by the dash", pg, a->x, a->y);
 				if ((a->type == ITEM_VALUE || a->type == ITEM_DIAL) && a->id >= CH_COUNT) die("unknown channel", pg, a->x, a->y);
 			}
 			items += out.pages[pg].count;
+			for (int i = 0; i < out.pages[pg].count; i++) {
+				if (out.pages[pg].items[i].led) needs = 7; /* an option byte: v6 dashes drop it */
+			}
 		}
 		if (out.flat_style != s.flat_style) die("style lost", 0, 0, 0);
 		printf("%-8s %4zu bytes, style %u, %2d items:", p->id, len, out.flat_style, items);
@@ -249,7 +272,7 @@ int main(int argc, char** argv) {
 		json_str(idx, p->id);
 		fprintf(idx, ", \"name\": ");
 		json_str(idx, p->name);
-		fprintf(idx, ", \"file\": \"%s.klmdash\", \"preview\": \"%s.png\",\n     \"description\": ", p->id, p->id);
+		fprintf(idx, ", \"file\": \"%s.klmdash\", \"preview\": \"%s.png\", \"min_settings_version\": %d,\n     \"description\": ", p->id, p->id, needs);
 		json_str(idx, p->desc);
 		fprintf(idx, "}%s\n", k + 1 < n ? "," : "");
 	}

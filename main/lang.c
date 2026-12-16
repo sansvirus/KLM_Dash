@@ -149,6 +149,7 @@ static const tr_t TABLE[] = {
 	{ "Compte-tours rond", "Round rev counter" },
 	{ "Compte-tours rond sans LED", "Round rev counter, no LEDs" },
 	{ "C.-tours sans LED", "Rev counter, no LEDs" },
+	{ "LED de shift", "Shift lights" },
 	{ "LED de shift : oui", "Shift lights: on" },
 	{ "LED de shift : non", "Shift lights: off" },
 	{ "Afficher", "Show" },

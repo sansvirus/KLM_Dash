@@ -55,6 +55,8 @@ void settings_default_bar(dash_settings_t* s);
 /* Round gauges model on one page: rev counter dial, 4 round gauges, 8 tiles (name kept). */
 void settings_preset_gauges(dash_settings_t* s, int page);
 void settings_save(const dash_settings_t* s);
+/* Clamps every field to a value this firmware can show (done on load, and on settings received from a PC). */
+void settings_validate(dash_settings_t* s);
 
 /* The live copy used by the UI. */
 dash_settings_t* settings(void);

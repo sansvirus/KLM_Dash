@@ -302,7 +302,7 @@ static bool convert_v3(const v3_settings_t* old, dash_settings_t* s) {
 	return true;
 }
 
-static void validate(dash_settings_t* s) {
+void settings_validate(dash_settings_t* s) {
 	if (s->pressure_unit >= PRESSURE_UNIT_COUNT) {
 		s->pressure_unit = PRESSURE_BAR;
 	}
@@ -401,7 +401,7 @@ void settings_load(dash_settings_t* s) {
 		ESP_LOGI(TAG, "no stored settings, using defaults");
 		settings_defaults(s);
 	}
-	validate(s);
+	settings_validate(s);
 	settings_apply_units(s);
 }
 
