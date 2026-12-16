@@ -71,9 +71,8 @@ and "GATEWAY CONFIG CHANGED" if the gateway's routing fingerprint changes while 
 
 ## 3. To check on the bench (not done)
 
-1. **Byte order of the u16 fields** (sequence, frame header): the spec does not state it, little
-   endian is assumed (`RADIO_LE` in `radio_format.c`). If `klr info` shows `rejected` climbing
-   and `packets` at 0 with the gateway's `link=true`, it is this: set `RADIO_LE 0`.
+1. Byte order of the u16 fields: little endian, confirmed against the gateway source
+   (`gw_packet.h`, `gw_packet.c`); the codec here matches it.
 2. `klr info` after boot: `"c6":true`. `false` with `err` ≠ 0 = the C6 still runs another firmware,
    or the ESP-Hosted versions differ (C6 and P4 are both built on esp-hosted-mcu 47edd5e).
 3. Gateway `kls info` on the ECU side: `link=true`. The dash's packets carry routing fingerprint 0,

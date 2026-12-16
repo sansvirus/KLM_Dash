@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-/* byte order of the u16 fields: see the header, not confirmed against the gateway source */
+/* byte order of the u16 fields: little endian, as the gateway (gw_packet.c) */
 #define RADIO_LE 1
 
 static void put16(uint8_t* p, uint16_t v) {

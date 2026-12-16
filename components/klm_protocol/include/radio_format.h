@@ -12,9 +12,8 @@
  * after 8 rejects in a row the sequence resynchronises. Link lost after 300 ms without a packet
  * (sequence reset). Send: frames grouped over 10 ms, urgent ones at once, keepalive every 100 ms.
  *
- * NOT CONFIRMED against the gateway firmware source (not reachable when this was written):
- * the byte order of the u16 fields. Little endian is assumed (RADIO_LE below); check it
- * against the gateway before trusting a bench result.
+ * Byte order of the u16 fields: little endian, confirmed against the gateway source
+ * (KLM_ESP_CAN_Gateway main/gw_packet.h "little-endian", gw_packet.c seq = buf[4] | buf[5] << 8).
  */
 #include <stdbool.h>
 #include <stddef.h>
