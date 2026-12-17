@@ -223,7 +223,7 @@ static void test_style_values(void) {
 	settings_save(&s);
 	settings_load(&r);
 	CHECK(r.flat_style == STYLE_CLASSIC);
-	s.flat_style = 7; /* unknown: back to relief */
+	s.flat_style = STYLE_LAST + 1; /* unknown: back to relief */
 	settings_save(&s);
 	settings_load(&r);
 	CHECK(r.flat_style == STYLE_RELIEF);
