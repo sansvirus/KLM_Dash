@@ -84,6 +84,7 @@ static const tr_t TABLE[] = {
 	{ "Launch actif", "Launch active" },
 	{ "Launch arme", "Launch armed" },
 	{ "Liaison dash", "Dash link" },
+	{ "Liaison boite", "Button box link" },
 	{ "Pompe", "Pump" },
 	{ "RAZ conso A", "Reset fuel A" },
 	{ "RAZ conso B", "Reset fuel B" },

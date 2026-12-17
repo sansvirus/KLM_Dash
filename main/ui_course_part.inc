@@ -160,8 +160,17 @@ static void action_btn_update(action_btn_t* b) {
 	lv_obj_align(b->name, LV_ALIGN_CENTER, 0, value[0] ? -8 : 0);
 
 	bool on = false;
+	bool unused = false;
 	lv_color_t ring = C_PILL;
-	if (a) {
+	/* v1.3: the ECU's own view of the function (B+0x0F), the button box included */
+	const int fn = action_fn_state(a, e);
+	if (a && fn >= 0 && s_snap.ecu_link_ok) {
+		/* background = on (held by this dash or the box), ring = green when the ECU acts on it,
+		   amber when held but not acting yet; no ECU function set to this input: greyed out */
+		on = fn >= KLM_FN_ON || (a->kind == ACT_HOLD && lv_obj_has_state(b->obj, LV_STATE_PRESSED));
+		ring = fn == KLM_FN_ENGAGED ? C_OK_FG : fn == KLM_FN_ON ? C_WARN_FG : C_PILL;
+		unused = fn == KLM_FN_UNUSED;
+	} else if (a) {
 		const int ecu = action_ecu_state(a, e);
 		const bool link = s_snap.ecu_link_ok && e->dash_link_ok;
 		switch (a->kind) {
@@ -190,7 +199,7 @@ static void action_btn_update(action_btn_t* b) {
 		ring = C_EDIT;
 	}
 	set_border(b->obj, &b->ring_cache, ring);
-	set_fg(b->name, &b->fg_cache, a ? C_TEXT : C_SUBTLE);
+	set_fg(b->name, &b->fg_cache, a && !unused ? C_TEXT : C_SUBTLE);
 }
 
 /* ------------------------------------------------------------------ modal + chooser */

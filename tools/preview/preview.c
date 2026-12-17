@@ -125,6 +125,18 @@ int main(void) {
 		snprintf(name, sizeof(name), "page%d.ppm", p + 1);
 		save(name);
 	}
+	/* v1.3 function states on the bottom bar: Launch, ALS and TC held (by this dash or a button box),
+	   the ECU acting on some of them (demo cycle) */
+	lv_tabview_set_active(s_tabview, 0, LV_ANIM_OFF);
+	dash_state_set_latched(KLM_BTN_LAUNCH, true);
+	dash_state_set_latched(KLM_BTN_ALS, true);
+	dash_state_set_latched(KLM_BTN_TC, true);
+	run(1200);
+	save("buttons_fn_states.ppm");
+	dash_state_set_latched(KLM_BTN_LAUNCH, false);
+	dash_state_set_latched(KLM_BTN_ALS, false);
+	dash_state_set_latched(KLM_BTN_TC, false);
+
 	lv_tabview_set_active(s_tabview, PAGE_DIAG, LV_ANIM_OFF);
 	update_status_bar();
 	run(600);

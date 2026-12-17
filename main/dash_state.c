@@ -87,6 +87,18 @@ static void demo_fill(klm_ecu_state_t* e, uint32_t now_ms) {
 	e->fuel_pump = true;
 	e->dash_link_ok = true;
 	e->cruise_state = 0;
+	/* v1.3 function states: the dash's own buttons, the ECU acting on some of them; inputs 13-15
+	   set to no function. A button box would add its bits the same way. */
+	const uint16_t held = s_latched | s_held;
+	for (int n = 0; n < KLM_FN_COUNT; n++) {
+		e->fn_state[n] = n >= 13 ? KLM_FN_UNUSED : ((held >> n) & 1) ? KLM_FN_ON : KLM_FN_OFF;
+	}
+	if (e->fn_state[KLM_BTN_LAUNCH] == KLM_FN_ON && e->launch_active) e->fn_state[KLM_BTN_LAUNCH] = KLM_FN_ENGAGED;
+	if (e->fn_state[KLM_BTN_ALS] == KLM_FN_ON && e->als_active) e->fn_state[KLM_BTN_ALS] = KLM_FN_ENGAGED;
+	if (e->fn_state[KLM_BTN_TC] == KLM_FN_ON && e->tc_active) e->fn_state[KLM_BTN_TC] = KLM_FN_ENGAGED;
+	e->box_link_ok = true;
+	e->fn_shift_light = e->shift_light;
+	e->fn_cut_active = e->cut_active;
 
 	e->temp_c[KLM_T_CLT] = 88 + 20 * sinf(t * 0.05f);
 	e->temp_c[KLM_T_IAT] = 32 + 10 * sweep;

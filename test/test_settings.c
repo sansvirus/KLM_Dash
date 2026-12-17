@@ -147,7 +147,7 @@ static void test_indicators(void) {
 	klm_ecu_state_t e;
 	memset(&e, 0, sizeof(e));
 	char text[24];
-	CHECK(indicator_count() == 21);
+	CHECK(indicator_count() == 22);
 	for (int i = 0; i < indicator_count(); i++) {
 		const indicator_t* ind = indicator_at(i);
 		CHECK(indicator_get(ind->id) == ind);

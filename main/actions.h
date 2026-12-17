@@ -47,6 +47,13 @@ const action_t* action_at(int index);
  */
 int action_ecu_state(const action_t* a, const klm_ecu_state_t* e);
 
+/*
+ * v1.3: what the ECU says the function behind this button is doing (B+0x0F, KLM_FN_*), counting
+ * the KLM button box too; -1 when it does not apply (button-box command, TC cycle) or the ECU
+ * has not sent B+0x0F (firmware before v1.3).
+ */
+int action_fn_state(const action_t* a, const klm_ecu_state_t* e);
+
 /* Lambda trim shown x this factor (stoich when the dash shows AFR, else 1). */
 void actions_set_mixture_scale(float k);
 
@@ -60,7 +67,7 @@ enum {
 	IND_ALS_TUNE = 1, IND_ALS_SWITCH = 2, IND_ALS_ACTIVE = 3, IND_ALS_IDLE = 4, IND_ALS_TIMEOUT = 5,
 	IND_LAUNCH_ARMED = 6, IND_LAUNCH_ACTIVE = 7, IND_FLAT_SHIFT = 8, IND_TC_ON = 9, IND_TC_ACTIVE = 10,
 	IND_PIT = 11, IND_MAP2 = 12, IND_DFCO = 13, IND_FAN1 = 14, IND_FAN2 = 15, IND_PUMP = 16,
-	IND_CUT = 17, IND_CEL = 18, IND_SHIFT = 19, IND_CRUISE = 20, IND_LINK = 21,
+	IND_CUT = 17, IND_CEL = 18, IND_SHIFT = 19, IND_CRUISE = 20, IND_LINK = 21, IND_BOX_LINK = 22,
 };
 
 typedef struct {

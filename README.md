@@ -8,7 +8,7 @@ Firmware du tableau de bord KL Motorsport pour ECU epicEFI. Trois cartes sont su
 | **Waveshare ESP32-P4-WIFI6-Touch-LCD-7B** | 7", 1024×600 MIPI-DSI 60 Hz, tactile | Transceiver TJA1051 intégré, connecteur CAN PH2.0 (GPIO22 TX / GPIO21 RX) | `sdkconfig.board.waveshare_p4` (puce rev 3.x) ou `sdkconfig.board.waveshare_p4_rev1` (puce rev 1.3) |
 | **Guition JC8048W550** | 5", 800×480, tactile | **Transceiver externe 3,3 V** (SN65HVD230 ou équivalent) sur le connecteur P4 : broche 3 = GPIO17 (TX vers CTX), broche 4 = GPIO18 (RX vers CRX) | `sdkconfig.board.guition` |
 
-Protocole CAN : « KLM Dash » v1.0, défini dans le fork `sansvirus/epicefi_fw`, branche `feature/klm-dash-can`, fichiers `firmware/controllers/can/klm_dash.md` et `klm_dash.dbc`.
+Protocole CAN : **KLM_CAN_PROT** v1.3 (appelé « KLM Dash » jusqu'à la v1.2), défini dans le fork `sansvirus/epicefi_fw`, branche `feature/klm-dash-upstream`, fichiers `firmware/controllers/can/klm_can_prot.md` et `klm_can_prot.dbc`. Il sert au dash et à la boîte à boutons KLM : les boutons du dash prennent la couleur de l'état renvoyé par l'ECU (trame B+0x0F), boîte comprise.
 
 ## Structure
 
@@ -79,7 +79,7 @@ Waveshare : le CAN et l'USB natif de l'ESP32-S3 partagent GPIO19/20. Au démarra
 ## Réglages côté ECU (TunerStudio)
 
 - `CAN dash type` = **KL Motorsport Dash**, base ID 0 (= 0x640), bus CAN 1.
-- Affecter les entrées `KLM_DASH_IN_x` aux fonctions :
+- Affecter les entrées `KLM CAN …` (`KLM_CAN_IN_x`) aux fonctions :
 
 | Bit | Bouton du dash | Champ TunerStudio | Réglage conseillé |
 |---|---|---|---|

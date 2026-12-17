@@ -11,7 +11,7 @@
 
 static const char* TAG = "can";
 
-#define COMMAND_PERIOD_MS 50 /* 20 Hz, klm_dash.md section 3 */
+#define COMMAND_PERIOD_MS 50 /* 20 Hz, klm_can_prot.md section 3 */
 
 static uint32_t s_base_id;
 

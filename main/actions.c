@@ -184,6 +184,16 @@ int action_ecu_state(const action_t* a, const klm_ecu_state_t* e) {
 	}
 }
 
+int action_fn_state(const action_t* a, const klm_ecu_state_t* e) {
+	if (!a || !e->seen[KLM_FUNCTIONS]) {
+		return -1;
+	}
+	if (a->kind != ACT_LATCH && a->kind != ACT_HOLD && a->kind != ACT_PULSE) {
+		return -1;
+	}
+	return a->arg < KLM_FN_COUNT ? e->fn_state[a->arg] : -1;
+}
+
 bool action_value_text(const action_t* a, const klm_ecu_state_t* e, char* buf, size_t n) {
 	if (!a) {
 		return false;
@@ -241,6 +251,7 @@ static const indicator_t s_ind[] = {
 	{ IND_CEL, "Check engine", "Moteur", IND_WARN_BG, IND_WARN_FG },
 	{ IND_SHIFT, "Shift light", "Moteur", IND_RED_BG, IND_RED_FG },
 	{ IND_LINK, "Liaison dash", "Moteur", IND_OK_BG, IND_OK_FG },
+	{ IND_BOX_LINK, "Liaison boite", "Moteur", IND_OK_BG, IND_OK_FG },
 	{ IND_CRUISE, "Cruise", "Cruise", IND_OK_BG, IND_OK_FG },
 };
 
@@ -290,6 +301,7 @@ int indicator_state(const indicator_t* ind, const klm_ecu_state_t* e, char* text
 	case IND_CEL: return e->check_engine;
 	case IND_SHIFT: return e->shift_light;
 	case IND_LINK: return e->dash_link_ok;
+	case IND_BOX_LINK: return e->box_link_ok;
 	case IND_CRUISE: {
 		static const char* words[4] = { "Cruise off", "Cruise arme", "Cruise engage", "Cruise suspendu" };
 		snprintf(text, n, "%s", T(e->cruise_state < 4 ? words[e->cruise_state] : "Cruise ?"));
