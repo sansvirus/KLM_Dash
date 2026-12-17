@@ -1,0 +1,89 @@
+# KLM Dash firmware on GitLab (gitlab.zonetrust.ch/kl-motorsport/KLM_Dash), Linux Docker runner.
+#
+#   tests      protocol host tests (make -C test) + the release script test
+#   firmware   one merged image (written at 0x0 by KLM Studio) per board, ESP-IDF image per chip
+#   release    tag vX.Y.Z: images + SHA256SUMS.txt -> release of the PUBLIC project $RELEASES_PROJECT
+#   presets    main (presets/ changed) or a tag: presets/ -> package "presets/latest" of $RELEASES_PROJECT,
+#              the "Dash prédéfinis" list of KLM Studio (CMake KLM_DASH_PRESETS)
+#
+# Needs, once: the public project kl-motorsport/KLM_Dash-releases and the masked group variable
+# RELEASES_TOKEN (group access token, api, Maintainer). See KLM_Studio docs/gitlab.md.
+
+variables:
+  RELEASES_PROJECT: kl-motorsport/KLM_Dash-releases
+  GIT_DEPTH: "20"
+
+stages: [test, build, release]
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+
+tests:
+  stage: test
+  image: python:3.12-slim
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends gcc make libc6-dev >/dev/null
+  script:
+    - make -C test
+    - python3 ci/test_gitlab_release.py
+
+firmware:
+  stage: build
+  needs: [tests]
+  image: espressif/idf:$IDF
+  parallel:
+    matrix:
+      - { BOARD: waveshare, TARGET: esp32s3, IDF: v5.3.2, OVERLAYS: sdkconfig.board.waveshare,
+          EXPECT: "CONFIG_KLM_BOARD_WAVESHARE_S3_LCD7=y CONFIG_SPIRAM_MODE_OCT=y CONFIG_ESP32S3_DATA_CACHE_64KB=y CONFIG_LCD_RGB_RESTART_IN_VSYNC=y" }
+      - { BOARD: guition, TARGET: esp32s3, IDF: v5.3.2, OVERLAYS: sdkconfig.board.guition,
+          EXPECT: "CONFIG_KLM_BOARD_GUITION_JC8048W550=y CONFIG_SPIRAM_MODE_OCT=y CONFIG_ESP32S3_DATA_CACHE_64KB=y CONFIG_LCD_RGB_RESTART_IN_VSYNC=y" }
+      # Waveshare ESP32-P4-WIFI6-Touch-LCD-7B: Waveshare's examples and BSP require ESP-IDF >= 5.5.5
+      - { BOARD: waveshare_p4, TARGET: esp32p4, IDF: v5.5.5, OVERLAYS: sdkconfig.board.waveshare_p4,
+          EXPECT: "CONFIG_KLM_BOARD_WAVESHARE_P4_LCD7B=y CONFIG_ESP32P4_REV_MIN_300=y CONFIG_SPIRAM_SPEED_200M=y CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y" }
+      - { BOARD: waveshare_p4_rev1, TARGET: esp32p4, IDF: v5.5.5, OVERLAYS: sdkconfig.board.waveshare_p4_rev1,
+          EXPECT: "CONFIG_KLM_BOARD_WAVESHARE_P4_LCD7B=y CONFIG_ESP32P4_REV_MIN_100=y CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y CONFIG_SPIRAM_SPEED_200M=y" }
+  script:
+    # version reported to KLM Studio (esp_app_desc): the tag on a release, else the short commit
+    - if [ -n "$CI_COMMIT_TAG" ]; then echo "$CI_COMMIT_TAG" > version.txt; else echo "$CI_COMMIT_SHORT_SHA" > version.txt; fi
+    - export IDF_TARGET=$TARGET
+    - idf.py -B build_$BOARD -D SDKCONFIG=build_$BOARD/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;$OVERLAYS" build
+    # the chip-specific defaults (sdkconfig.defaults.<target>) must really be applied
+    - grep -qx "CONFIG_IDF_TARGET=\"$TARGET\"" build_$BOARD/sdkconfig
+    - for opt in $EXPECT; do grep -qx "$opt" build_$BOARD/sdkconfig || { echo "missing $opt"; exit 1; }; echo "ok $opt"; done
+    # one image to write at 0x0 (bootloader + partition table + app): what KLM Studio flashes
+    - (cd build_$BOARD && python -m esptool --chip $TARGET merge_bin -o ../klm-dash-$BOARD.bin @flash_args)
+  artifacts:
+    expire_in: 1 week
+    paths:
+      - klm-dash-$BOARD.bin
+      - build_$BOARD/klm_dash.bin
+      - build_$BOARD/sdkconfig
+
+release:
+  stage: release
+  image: python:3.12-slim
+  needs: [firmware]
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+/
+  script:
+    - mkdir out && cp klm-dash-*.bin out/
+    - (cd out && sha256sum *.bin > SHA256SUMS.txt && cat SHA256SUMS.txt)
+    - >-
+      python3 ci/gitlab_release.py --project "$RELEASES_PROJECT" --tag "$CI_COMMIT_TAG" --package klm-dash
+      --title "KLM Dash $CI_COMMIT_TAG" --notes "Images fusionnées (adresse 0x0) pour KLM Studio." out/*
+
+presets:
+  stage: release
+  image: python:3.12-slim
+  needs: [tests]
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+/
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: [presets/**/*]
+  script:
+    - python3 ci/gitlab_release.py --project "$RELEASES_PROJECT" --package presets --version latest --files-only presets/index.json presets/*.klmdash presets/*.png

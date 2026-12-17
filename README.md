@@ -28,7 +28,7 @@ Protocole CAN : **KLM_CAN_PROT** v1.3 (appelé « KLM Dash » jusqu'à la v1.2),
 
 ## Build
 
-La CI GitHub Actions (`.github/workflows/build.yml`) lance les tests du protocole, puis compile les cartes ESP32-S3 avec ESP-IDF v5.3.2 et la carte ESP32-P4 avec ESP-IDF v5.5.5 (version demandée par Waveshare), en deux variantes selon la révision de la puce. Elle vérifie aussi que la configuration propre à chaque puce est bien appliquée. Artefacts : `klm-dash-waveshare`, `klm-dash-guition`, `klm-dash-waveshare_p4`, `klm-dash-waveshare_p4_rev1`.
+La CI GitLab (`.gitlab-ci.yml`, runner Docker Linux, image `espressif/idf`) lance les tests du protocole, puis compile les cartes ESP32-S3 avec ESP-IDF v5.3.2 et la carte ESP32-P4 avec ESP-IDF v5.5.5 (version demandée par Waveshare), en deux variantes selon la révision de la puce. Elle vérifie aussi que la configuration propre à chaque puce est bien appliquée. Artefacts : `klm-dash-<carte>.bin` (image fusionnée). Un tag `vX.Y.Z` publie les images et `SHA256SUMS.txt` dans le projet public `kl-motorsport/KLM_Dash-releases`, lu par KLM Studio ; chaque modification de `presets/` sur `main` y publie aussi les « Dash prédéfinis » (`ci/gitlab_release.py`). Mise en place : `docs/gitlab.md` de KLM_Studio. L'ancien workflow GitHub (`.github/workflows/build.yml`) reste pour la transition.
 
 Configuration : `sdkconfig.defaults` (commun) + `sdkconfig.defaults.esp32s3` ou `.esp32p4` (chargé automatiquement selon la puce) + `sdkconfig.board.*` (la carte).
 
