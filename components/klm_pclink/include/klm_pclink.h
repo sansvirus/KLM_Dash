@@ -78,6 +78,7 @@ typedef enum {
 	PCL_CAT_ACTIONS = 1,    /* buttons (tiles and bottom bar) */
 	PCL_CAT_INDICATORS = 2, /* ITEM_STATUS tiles */
 	PCL_CAT_ITEM_TYPES = 3, /* the kinds of grid items this dash can draw (PCL_TYPE_* flags) */
+	PCL_CAT_STYLES = 4,     /* the visual styles (pcl_settings_t.flat_style): id = value, name; older dashes: BAD_ARG */
 } pcl_catalog_t;
 
 /*

@@ -146,7 +146,8 @@ static void catalog_reply(pcl_reader_t* r, pcl_packet_t* rep, pcl_writer_t* w) {
 	int total = kind == PCL_CAT_CHANNELS ? CH_COUNT
 	            : kind == PCL_CAT_ACTIONS ? action_count()
 	            : kind == PCL_CAT_INDICATORS ? indicator_count()
-	            : kind == PCL_CAT_ITEM_TYPES ? ITEM_TYPE_COUNT : -1;
+	            : kind == PCL_CAT_ITEM_TYPES ? ITEM_TYPE_COUNT
+	            : kind == PCL_CAT_STYLES ? STYLE_LAST + 1 : -1;
 	if (!r->ok || total < 0) {
 		reply_status(rep, PCL_ERR_BAD_ARG, w);
 		return;
@@ -175,6 +176,9 @@ static void catalog_reply(pcl_reader_t* r, pcl_packet_t* rep, pcl_writer_t* w) {
 			e.group = (uint8_t)a->kind;
 			strncpy(e.name, T(a->name), sizeof(e.name) - 1);
 			strncpy(e.extra, a->group ? T(a->group) : "", sizeof(e.extra) - 1);
+		} else if (kind == PCL_CAT_STYLES) {
+			e.id = (uint16_t)i;
+			strncpy(e.name, T(settings_style_name(i)), sizeof(e.name) - 1);
 		} else if (kind == PCL_CAT_ITEM_TYPES) {
 			uint8_t mw, mh;
 			layout_min_size(ITEM_TYPES[i].type, &mw, &mh);

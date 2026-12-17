@@ -60,10 +60,36 @@
 /* dark style (STYLE_DARK): the epicEFI dash look, grey tiles without category colours */
 #define C_DARK_TILE HEX(0x2B2B2B)
 #define C_DARK_TITLE HEX(0xBEBEBE)
-/* classic style (STYLE_CLASSIC): black faces, silver frames, warm needles */
-#define C_CLASSIC_TILE HEX(0x101010)
-#define C_CLASSIC_FRAME HEX(0x8C8C8C)
-#define C_CLASSIC_NEEDLE HEX(0xF2602A)
+/*
+ * Analog themes (STYLE_CLASSIC and after): the same dials and tiles, painted with one palette.
+ * Colours are 0xRRGGBB. A new theme is one more line here, one STYLE_* and its name in settings_style_name().
+ */
+typedef struct {
+	uint32_t face;      /* dial face inside the bezel */
+	bool chrome;        /* silver bezel lit from above, else a plain ring of `bezel` */
+	uint32_t bezel;
+	uint32_t band;      /* 0 = none, else a coloured ring under the ticks and numbers, along the scale */
+	uint32_t ink;       /* ticks and numbers */
+	bool glow;          /* a soft halo under ticks and numbers (back-lit look) */
+	uint32_t inner;     /* texts on the face: epicEFI, readouts */
+	uint32_t dim;       /* small texts: units, 1/min */
+	uint32_t red;       /* red zone */
+	uint32_t needle;
+	uint32_t hub, hub_ring;
+	uint32_t tile, frame, title; /* value tiles: background, 2 px frame, title */
+} theme_t;
+
+static const theme_t THEMES[] = {
+	/* STYLE_CLASSIC */ { 0x000000, true, 0x8E8E8E, 0, 0xF4F4F4, false, 0xF4F4F4, 0xBEBEBE, 0xD42A20, 0xF2602A,
+	                      0x111111, 0x8E8E8E, 0x101010, 0x8C8C8C, 0xBEBEBE },
+	/* STYLE_NIGHT */   { 0x000000, false, 0x3A1606, 0, 0xFF5A1E, true, 0xFF6A2A, 0xD8461A, 0xFF1E0A, 0xFF6A2A,
+	                      0x0A0402, 0x5A2410, 0x080302, 0x4A1C0A, 0xD8461A },
+	/* STYLE_BLUE */    { 0x0A2440, false, 0x6FB6E8, 0, 0xFFFFFF, false, 0xFFFFFF, 0x9CC8EC, 0xE0242A, 0xE53935,
+	                      0x081A2E, 0x6FB6E8, 0x0A1B2E, 0x2E6EA0, 0x9CC8EC },
+	/* STYLE_YELLOW */  { 0x0A0A0A, false, 0x1A1A1A, 0xF2C200, 0x111111, false, 0xFFFFFF, 0xF2C200, 0xE4202A, 0xD7261E,
+	                      0x0A0A0A, 0xF2C200, 0x141414, 0xF2C200, 0xF2C200 },
+};
+_Static_assert(sizeof(THEMES) / sizeof(THEMES[0]) == STYLE_LAST - STYLE_CLASSIC + 1, "one theme per analog style");
 
 /* Share Tech (SIL OFL 1.1, fonts/OFL-ShareTech.txt): 56 and 80 hold digits and - + . , : N R only */
 LV_FONT_DECLARE(font_sharetech_16);
@@ -208,17 +234,22 @@ static bool relief_on(void) {
 	return settings()->flat_style == STYLE_RELIEF;
 }
 
-/* dark tile layout: the dark style and the classic one (which only adds silver frames and analog dials) */
-static bool dark_on(void) {
-	return settings()->flat_style == STYLE_DARK || settings()->flat_style == STYLE_CLASSIC;
+/* an analog theme: classic dials and framed tiles, palette from theme() */
+static bool classic_on(void) {
+	return settings()->flat_style >= STYLE_CLASSIC && settings()->flat_style <= STYLE_LAST;
 }
 
-static bool classic_on(void) {
-	return settings()->flat_style == STYLE_CLASSIC;
+static const theme_t* theme(void) {
+	return &THEMES[classic_on() ? settings()->flat_style - STYLE_CLASSIC : 0];
+}
+
+/* dark tile layout: the dark style and the classic one (which only adds silver frames and analog dials) */
+static bool dark_on(void) {
+	return settings()->flat_style == STYLE_DARK || classic_on();
 }
 
 static const char* style_name(void) {
-	return T(classic_on() ? "Classique" : dark_on() ? "Sombre" : relief_on() ? "Relief" : "Plat");
+	return T(settings_style_name(settings()->flat_style));
 }
 
 /*
@@ -433,14 +464,15 @@ static void tile_update(tile_t* t, bool hide_if_absent) {
 	/* An alarm tile flashes: solid red, then outlined, at 2.5 Hz. */
 	const bool flash = alarm && FLASH_SLOW;
 	const bool dark = dark_on();
-	set_bg(t->box, &t->bg_cache, alarm && !flash ? C_ALARM_BG : (classic_on() ? C_CLASSIC_TILE : dark ? C_DARK_TILE : C_TILE), 0);
 	const bool classic = classic_on();
-	set_border(t->box, &t->border_cache, alarm ? C_ALARM_BORDER : (classic ? C_CLASSIC_FRAME : dark ? C_DARK_TILE : HEX(CAT[c->cat].border)));
+	const theme_t* th = theme();
+	set_bg(t->box, &t->bg_cache, alarm && !flash ? C_ALARM_BG : (classic ? HEX(th->tile) : dark ? C_DARK_TILE : C_TILE), 0);
+	set_border(t->box, &t->border_cache, alarm ? C_ALARM_BORDER : (classic ? HEX(th->frame) : dark ? C_DARK_TILE : HEX(CAT[c->cat].border)));
 	if (dark && !classic && (lv_obj_get_style_border_width(t->box, 0) != 0) != alarm) {
 		lv_obj_set_style_border_width(t->box, alarm ? 2 : 0, 0); /* dark style: a border only in alarm */
 	}
-	set_fg(t->title, &t->title_cache, alarm ? C_ALARM_FG : (dark ? C_DARK_TITLE : HEX(CAT[c->cat].title)));
-	set_fg(t->value, &t->value_cache, isnan(v) || !s_snap.ecu_link_ok ? C_SUBTLE : C_TEXT);
+	set_fg(t->title, &t->title_cache, alarm ? C_ALARM_FG : (classic ? HEX(th->title) : dark ? C_DARK_TITLE : HEX(CAT[c->cat].title)));
+	set_fg(t->value, &t->value_cache, isnan(v) || !s_snap.ecu_link_ok ? C_SUBTLE : (classic && !alarm ? HEX(th->inner) : C_TEXT));
 }
 
 /*
@@ -681,7 +713,7 @@ static void unit_cb(lv_event_t* e) {
 /* Relief -> flat -> dark: rebuilds the pages, toggles the persistent objects (tabs, bottom bar). */
 static void style_cb(lv_event_t* e) {
 	dash_settings_t* st = settings();
-	st->flat_style = (uint8_t)((st->flat_style + 1) % (STYLE_LAST + 1)); /* Relief -> Plat -> Sombre -> Classique */
+	st->flat_style = (uint8_t)((st->flat_style + 1) % (STYLE_LAST + 1)); /* Relief, Plat, Sombre, then the analog themes */
 	settings_save(st);
 	lv_label_set_text(lv_obj_get_child(lv_event_get_target(e), 0), style_name());
 	for (int i = 0; i < PAGE_COUNT; i++) {
