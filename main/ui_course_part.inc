@@ -581,6 +581,34 @@ static void ring_arc_caps(lv_layer_t* layer, float cx, float cy, float r, int wi
 	lv_draw_arc(layer, &ad);
 }
 
+/* A carbon weave inside radius r: 2x2 twill of small cells, two dark greys, a thin edge ring.
+   Painted once with the dial (gauge_bake), so the few hundred small rectangles cost nothing later. */
+static void carbon_disc(lv_layer_t* layer, float cx, float cy, float r) {
+	if (r < 8) return;
+	lv_draw_rect_dsc_t d;
+	lv_draw_rect_dsc_init(&d);
+	d.bg_color = HEX(0x141414);
+	d.radius = LV_RADIUS_CIRCLE;
+	lv_area_t a = { (int32_t)(cx - r), (int32_t)(cy - r), (int32_t)(cx + r) - 1, (int32_t)(cy + r) - 1 };
+	lv_draw_rect(layer, &d, &a);
+	d.radius = 0;
+	const int c = r >= 90 ? 5 : r >= 45 ? 4 : 3; /* cell size in px */
+	const int n = (int)(r / (float)c) + 1;
+	for (int j = -n; j <= n; j++) {
+		for (int i = -n; i <= n; i++) {
+			const float x = (float)(i * c) + c * 0.5f, y = (float)(j * c) + c * 0.5f;
+			if (x * x + y * y > (r - (float)c) * (r - (float)c)) continue;
+			const int k = ((i + j) % 4 + 4) % 4; /* diagonal twill: two light cells, two dark */
+			if (k >= 2) continue;
+			d.bg_color = HEX(k ? 0x262626 : 0x2E2E2E);
+			lv_area_t ca = { (int32_t)(cx + (float)(i * c)), (int32_t)(cy + (float)(j * c)), (int32_t)(cx + (float)(i * c)) + c - 2,
+			                 (int32_t)(cy + (float)(j * c)) + c - 1 };
+			lv_draw_rect(layer, &d, &ca);
+		}
+	}
+	ring_arc(layer, cx, cy, r, 2, 0x4A4A4A, 0, 360);
+}
+
 /* "8", "12.5", "-40": a scale number as short as the value allows */
 static void scale_number(char* buf, size_t n, float v) {
 	if (fabsf(v - roundf(v)) < 0.05f) snprintf(buf, n, "%d", (int)lroundf(v));
@@ -618,32 +646,46 @@ static void gauge_paint_classic(lv_layer_t* layer, const gauge_t* g, float cx, f
 	ring_arc(layer, cx, cy, R - 1 - bw, 1, 0x1E1E1E, 0, 360); /* inner edge */
 
 	const float rt = R - (float)bw - R * 0.05f; /* tick outer radius */
-	/* numbers one size smaller on a band, so that the band stays a ring around a dark centre */
 	const bool band = th->band != 0;
-	const lv_font_t* nf = R >= 150 ? (band ? &lv_font_montserrat_28 : &lv_font_montserrat_36)
-	                    : R >= 100 ? (band ? &lv_font_montserrat_20 : &lv_font_montserrat_28)
+	/* ticks outside the band (th->tick): the band holds only the numbers, at full size */
+	const bool outer_ticks = band && th->tick != 0;
+	/* otherwise numbers one size smaller on a band, so that the band stays a ring around a dark centre */
+	const bool small_nums = band && !outer_ticks;
+	const lv_font_t* nf = R >= 150 ? (small_nums ? &lv_font_montserrat_28 : &lv_font_montserrat_36)
+	                    : R >= 100 ? (small_nums ? &lv_font_montserrat_20 : &lv_font_montserrat_28)
 	                    : R >= 60 ? &lv_font_montserrat_16 : &lv_font_montserrat_14;
 	const float fh = (float)lv_font_get_line_height(nf);
-	const float rn = rt - R * 0.13f - fh * 0.62f; /* number centres */
+	/* outer edge of the band: over the ticks, or just inside them */
+	const float rb = outer_ticks ? rt - R * 0.13f - R * 0.03f : rt + R * 0.03f;
+	const float rn = outer_ticks ? rb - fh * 0.66f : rt - R * 0.13f - fh * 0.62f; /* number centres */
 	const int a0 = g->start, a1 = g->start + g->sweep;
 	/* the band holds ticks and numbers on the rev counter and big dials; on a small dial only the ticks
-	   (a thick band would reach the value), the numbers then sit on the face */
-	const bool nums_on_band = band && (g->tach || R >= 100);
+	   (a thick band would reach the value), the numbers then sit on the face. With the ticks outside,
+	   the band is there for the numbers. */
+	const bool nums_on_band = band && (g->tach || R >= 100 || outer_ticks);
 	/* a dial's numbers can be 3 digits wide (225 km/h): more room inwards than one digit */
 	const float inward = g->tach ? fh * 0.62f : fh * 0.62f + R * 0.10f;
-	const int bandw = nums_on_band ? (int)(rt + R * 0.03f - (rn - inward)) : (int)(R * 0.19f);
+	const int bandw = nums_on_band ? (int)(rb - (rn - inward)) : (int)(R * 0.19f);
 	const uint32_t num_ink = band && !nums_on_band ? th->inner : th->ink;
 	/* round ends on the rev counter; on a dial they would reach into the value under the hub */
 	const bool caps = g->tach;
-	if (band) band_arc(layer, cx, cy, rt + R * 0.03f, bandw, th->band, a0, a1, caps, caps);
+	if (th->carbon && band) carbon_disc(layer, cx, cy, rb - (float)bandw + 2.0f);
+	if (band) band_arc(layer, cx, cy, rb, bandw, th->band, a0, a1, caps, caps);
 
-	/* red zone: fills the band, or a band just inside the ticks */
+	/* red zone: fills the band, or a band just inside the ticks; with the ticks outside, under the
+	   ticks plus a strip along the band's edge */
 	for (int z = 0; z < 2; z++) {
 		const float from = z ? g->zone_hi : g->lo, to = z ? g->hi : g->zone_lo;
 		if (isnan(from) || isnan(to) || to <= from) continue;
 		const int z0 = (int)gauge_angle(g, from), z1 = (int)gauge_angle(g, to);
-		if (band) band_arc(layer, cx, cy, rt + R * 0.03f, bandw, th->red, z0, z1, caps && z0 <= a0, caps && z1 >= a1);
-		else ring_arc(layer, cx, cy, rt, (int)(R * (g->tach ? 0.07f : 0.08f)) + 1, th->red, z0, z1);
+		if (outer_ticks) {
+			ring_arc(layer, cx, cy, rt, (int)(R * 0.05f) + 1, th->red, z0, z1);
+			band_arc(layer, cx, cy, rb, (int)(R * 0.05f) + 1, th->red, z0, z1, caps && z0 <= a0, caps && z1 >= a1);
+		} else if (band) {
+			band_arc(layer, cx, cy, rb, bandw, th->red, z0, z1, caps && z0 <= a0, caps && z1 >= a1);
+		} else {
+			ring_arc(layer, cx, cy, rt, (int)(R * (g->tach ? 0.07f : 0.08f)) + 1, th->red, z0, z1);
+		}
 	}
 
 	const int majors = g->tach ? (int)lroundf(g->hi - g->lo) : 4;
@@ -651,11 +693,16 @@ static void gauge_paint_classic(lv_layer_t* layer, const gauge_t* g, float cx, f
 	lv_draw_line_dsc_t ld;
 	lv_draw_line_dsc_init(&ld);
 	for (int pass = th->glow ? 0 : 1; pass < 2; pass++) { /* pass 0: the halo, wider and faint */
-		ld.color = HEX(th->ink);
+		ld.color = HEX(outer_ticks ? th->tick : th->ink);
 		ld.opa = pass ? LV_OPA_COVER : LV_OPA_30;
 		for (int i = 0; i <= majors * minors; i++) {
 			const bool major = i % minors == 0;
 			const float deg = (float)g->start + (float)g->sweep * (float)i / (float)(majors * minors);
+			if (outer_ticks) { /* red ticks over the red zone */
+				const float v = g->lo + (g->hi - g->lo) * (float)i / (float)(majors * minors);
+				const bool red = (!isnan(g->zone_hi) && v > g->zone_hi + 1e-3f) || (!isnan(g->zone_lo) && v < g->zone_lo - 1e-3f);
+				ld.color = HEX(red ? th->red : th->tick);
+			}
 			const float r0 = rt - R * (major ? 0.13f : 0.06f);
 			ld.width = (major ? (R >= 100 ? 4 : 3) : (R >= 100 ? 2 : 1)) + (pass ? 0 : 5);
 			polar(cx, cy, r0, deg, &ld.p1.x, &ld.p1.y);
@@ -682,8 +729,9 @@ static void gauge_paint_classic(lv_layer_t* layer, const gauge_t* g, float cx, f
 	if (g->tach) {
 		/* fixed texts: the epicEFI name above the hub, 1/min, the gear window, km/h */
 		/* inside the dark centre when there is a band */
-		paint_text(layer, R >= 150 ? &font_racing_40 : &font_racing_28, HEX(th->inner), "epicEFI", cx,
-		           cy - R * (band ? 0.20f : 0.25f));
+		/* smaller on a full-size band (ticks outside): the centre left inside it is smaller */
+		paint_text(layer, R >= 150 && !outer_ticks ? &font_racing_40 : &font_racing_28, HEX(th->inner), "epicEFI", cx,
+		           cy - R * (outer_ticks ? 0.15f : band ? 0.20f : 0.25f));
 		paint_text(layer, R >= 150 ? &lv_font_montserrat_20 : &lv_font_montserrat_14, HEX(th->dim), "1/min\nx1000",
 		           cx - R * (band ? 0.18f : 0.26f), cy + R * (band ? 0.24f : 0.30f));
 		lv_draw_rect_dsc_t gb;

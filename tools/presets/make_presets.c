@@ -157,6 +157,22 @@ static void p_jaune(dash_settings_t* s) {
 	s->flat_style = STYLE_YELLOW;
 }
 
+/* 2g. cup: a coupé cluster, rev counter left, speed right, water and fuel small at the top in the
+   middle, the red LCD values under them */
+static void p_cup(dash_settings_t* s) {
+	settings_defaults(s);
+	clear_page(s, 0, "CUP");
+	place(s, 0, item(ITEM_TACH, 0, 0, 0, 2, 4));
+	dial(s, 0, CH_T_CLT, 2, 0, 1, 2);
+	dial(s, 0, CH_FUEL_LEVEL, 3, 0, 1, 2);
+	snprintf(s->pages[0].items[s->pages[0].count - 1].label, sizeof(s->pages[0].items[0].label), "Essence");
+	dial(s, 0, CH_SPEED, 4, 0, 2, 4);
+	static const uint8_t ch[4] = { CH_OIL_PRESS, CH_T_OIL, CH_LAMBDA1, CH_VBATT };
+	for (int i = 0; i < 4; i++) value(s, 0, ch[i], 2 + i % 2, 2 + i / 2, 1, 1);
+	no_shift_lights(s, 0);
+	s->flat_style = STYLE_CUP;
+}
+
 static void p_piste(dash_settings_t* s) {
 	settings_defaults(s);
 	clear_page(s, 0, "PISTE");
@@ -267,6 +283,9 @@ static const preset_t PRESETS[] = {
 	{ "jaune", "Jaune",
 	  "Couronnes jaunes à graduations noires, centre noir, zone rouge pleine, aiguilles rouges, cadres jaunes. Quatre valeurs de chaque côté, compte-tours et vitesse au milieu, lambda et pression d'essence. Avec un firmware du dash plus ancien, le style Relief s'affiche à la place.",
 	  p_jaune },
+	{ "cup", "Cup",
+	  "Combiné de coupé : grands disques clairs satinés à gros chiffres noirs, graduations blanches sur couronne noire, centre carbone, aiguilles blanches, valeurs rouges façon écran LCD. Compte-tours à gauche, vitesse à droite, eau et essence en petit au milieu, pression et température d'huile, lambda et batterie dessous. Avec un firmware du dash plus ancien, le style Relief s'affiche à la place.",
+	  p_cup },
 	{ "cadrans_sans_led", "Cadrans sombre sans LED",
 	  "Comme « Cadrans sombre », sans la rangée de LED de shift au-dessus du compte-tours rond : le cercle rouge clignote toujours au régime de passage. Avec un firmware du dash plus ancien, les LED restent affichées.",
 	  p_cadrans_sans_led },
