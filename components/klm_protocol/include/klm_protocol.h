@@ -1,10 +1,10 @@
 /*
- * KL Motorsport dash CAN protocol, dash side.
+ * KLM_CAN_PROT, the KL Motorsport CAN protocol (called "KLM Dash" up to v1.2), dash side.
  *
  * Mirror of the ECU implementation in sansvirus/epicefi_fw:
- *   firmware/controllers/can/can_dash_klm.cpp   (ECU encoder / command decoder)
- *   firmware/controllers/can/klm_dash.md        (wire spec)
- *   firmware/controllers/can/klm_dash.dbc
+ *   firmware/controllers/can/can_klm_prot.cpp   (ECU encoder / command decoder)
+ *   firmware/controllers/can/klm_can_prot.md    (wire spec)
+ *   firmware/controllers/can/klm_can_prot.dbc
  *
  * Portable C99, no ESP-IDF dependency, so it is unit-tested on a PC (test/).
  */
@@ -20,9 +20,9 @@ extern "C" {
 
 #define KLM_DEFAULT_BASE_ID 0x640u
 #define KLM_PROTOCOL_MAJOR 1
-#define KLM_PROTOCOL_MINOR 2
+#define KLM_PROTOCOL_MINOR 3
 
-/* Frame offsets from the base ID (klm_dash.md section 2 and 3). */
+/* Frame offsets from the base ID (klm_can_prot.md section 2 and 3). */
 enum {
 	KLM_FAST = 0x00,
 	KLM_MIXTURE = 0x01,
@@ -39,9 +39,20 @@ enum {
 	KLM_IDENT = 0x0C,
 	KLM_BUTTON_BOX = 0x0D,   /* v1.1, section 7 */
 	KLM_INJECTION = 0x0E,    /* v1.2 */
-	KLM_ECU_FRAME_COUNT = 0x0F,
-	KLM_COMMAND = 0x10,
+	KLM_FUNCTIONS = 0x0F,    /* v1.3: state of every KLM_CAN_IN function */
+	KLM_ECU_FRAME_COUNT = 0x10,
+	KLM_COMMAND = 0x10,      /* this dash -> ECU */
+	KLM_BOX_COMMAND = 0x11,  /* v1.3: KLM button box -> ECU (not decoded here) */
 };
+
+/* B+0x0F: state of KLM_CAN_IN_n (2 bits each). */
+enum {
+	KLM_FN_UNUSED = 0,  /* no ECU function is set to this input */
+	KLM_FN_OFF = 1,
+	KLM_FN_ON = 2,      /* held by the dash or the button box, function not acting yet */
+	KLM_FN_ENGAGED = 3, /* the ECU is acting on it (launch held, ALS running, pit limit in force...) */
+};
+#define KLM_FN_COUNT 16
 
 /* Temperatures, indexes into klm_ecu_state_t.temp (frames TEMP_A, TEMP_B, TEMP_C). */
 enum {
@@ -109,6 +120,13 @@ typedef struct {
 	int8_t gear; /* -1 R, 0 N, 1..10 */
 	uint8_t bbox_echo;     /* v1.1: counter of the last button-box command the ECU acted on */
 	bool bbox_refused;     /* v1.1: that command was refused */
+
+	/* B+0x0F, 10 Hz, v1.3: what each KLM_CAN_IN function is doing (seen[KLM_FUNCTIONS] once received) */
+	uint8_t fn_state[KLM_FN_COUNT]; /* KLM_FN_* */
+	bool box_link_ok;      /* the ECU receives the KLM button box */
+	bool fn_shift_light;
+	bool fn_cut_active;
+	uint8_t box_bbox_echo; /* the button box's command echo */
 
 	/* B+0x0D, 10 Hz, v1.1 button-box state */
 	float afr_trim;        /* lambda added to the target, NAN until seen */
@@ -187,7 +205,7 @@ bool klm_frame_fresh(const klm_ecu_state_t* s, uint8_t offset, uint32_t now_ms, 
 
 /* Dash -> ECU command frame. */
 typedef struct {
-	uint16_t buttons;   /* bit n -> KLM_DASH_IN_n on the ECU */
+	uint16_t buttons;   /* bit n -> KLM_CAN_IN_n on the ECU */
 	uint8_t tc_preset;  /* 0 = no request, 1..4 = TRAC_TRIM_1..4, applied by the ECU on change */
 	uint8_t counter;    /* 0..14, advanced by klm_encode_command */
 	uint16_t bbox_cmd;  /* v1.1: button-box command id (ts_buttonbox_e), sent as id + 1 */
@@ -198,7 +216,7 @@ typedef struct {
 /* Fills out[8] and advances cmd->counter. Returns the CAN ID to send on. */
 uint32_t klm_encode_command(klm_command_t* cmd, uint32_t base_id, uint8_t out[8]);
 
-/* Default button assignment, matching the ECU .msqpart (klm_dash.md, section 3). */
+/* Default button assignment, matching the ECU .msqpart (klm_can_prot.md, section 3). */
 enum {
 	KLM_BTN_LAUNCH = 0,
 	KLM_BTN_ALS = 1,

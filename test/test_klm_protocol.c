@@ -1,7 +1,7 @@
 /*
  * Host tests for components/klm_protocol. Build and run:
  *   make -C test
- * Byte vectors are written by hand from klm_dash.md, independently of the decoder.
+ * Byte vectors are written by hand from klm_can_prot.md, independently of the decoder.
  */
 
 #include "klm_protocol.h"
@@ -139,7 +139,7 @@ static void test_als(void) {
 	CHECK_NEAR(s.als_timing_deg, -20.0f, 0.001f);
 }
 
-/* v1.2 B+0x0E, bytes as the ECU's sendInjection() packs them (can_dash_klm.cpp, test InjectionFrame) */
+/* v1.2 B+0x0E, bytes as the ECU's sendInjection() packs them (can_klm_prot.cpp, test InjectionFrame) */
 static void test_injection(void) {
 	klm_ecu_state_t s;
 	klm_state_init(&s);
@@ -159,8 +159,33 @@ static void test_injection(void) {
 	CHECK(klm_decode(&s, B, B + KLM_INJECTION, z, 8, 0));
 	CHECK(s.inj_pw_ms == 0.0f && s.inj_duty_pct == 0.0f && !isnan(s.inj_pw_ms));
 
-	/* B+0x0F stays outside the ECU frames */
-	CHECK(!klm_decode(&s, B, B + 0x0F, d, 8, 0));
+	/* B+0x10 (our own command) and B+0x11 (the button box) are not ECU frames */
+	CHECK(!klm_decode(&s, B, B + KLM_COMMAND, d, 8, 0));
+	CHECK(!klm_decode(&s, B, B + KLM_BOX_COMMAND, d, 8, 0));
+}
+
+/* v1.3 B+0x0F, written from klm_can_prot.md: 2 bits per input, then links, then the box echo */
+static void test_functions(void) {
+	klm_ecu_state_t s;
+	klm_state_init(&s);
+	CHECK(!s.seen[KLM_FUNCTIONS]);
+	/* in0 engaged (3), in1 off (1), in2 unused (0), in3 on (2): 0b10'00'01'11 = 0x87;
+	   in4..7 off (0x55), in8..11 unused, in12 off, in13..15 unused;
+	   byte 4: dash link, box link, shift light (0x07); byte 5: box echo counter 9, refused (0x19) */
+	uint8_t d[8] = { 0x87, 0x55, 0x00, 0x01, 0x07, 0x19, 0, 0 };
+	CHECK(klm_decode(&s, B, B + KLM_FUNCTIONS, d, 8, 0));
+	CHECK(s.seen[KLM_FUNCTIONS]);
+	CHECK(s.fn_state[0] == KLM_FN_ENGAGED);
+	CHECK(s.fn_state[1] == KLM_FN_OFF);
+	CHECK(s.fn_state[2] == KLM_FN_UNUSED);
+	CHECK(s.fn_state[3] == KLM_FN_ON);
+	for (int n = 4; n < 8; n++) CHECK(s.fn_state[n] == KLM_FN_OFF);
+	for (int n = 8; n < 12; n++) CHECK(s.fn_state[n] == KLM_FN_UNUSED);
+	CHECK(s.fn_state[12] == KLM_FN_OFF);
+	for (int n = 13; n < 16; n++) CHECK(s.fn_state[n] == KLM_FN_UNUSED);
+	CHECK(s.box_link_ok && s.fn_shift_light && !s.fn_cut_active);
+	CHECK(s.box_bbox_echo == 0x19);
+	CHECK(!klm_decode(&s, B, B + KLM_FUNCTIONS, d, 7, 0)); /* DLC 8 only */
 }
 
 static void test_dtc_pages(void) {
@@ -192,7 +217,7 @@ static void test_foreign_frames_ignored(void) {
 }
 
 /* Independent re-implementation of the ECU acceptance rules
-   (processKlmDashCommand in can_dash_klm.cpp). */
+   (processKlmCanCommand in can_klm_prot.cpp). */
 static bool ecu_accepts(uint32_t base, uint32_t id, const uint8_t d[8], uint8_t* last_counter, uint16_t* buttons) {
 	if (id != base + 0x10) return false;
 	if (klm_crc8(id, d) != d[7]) return false;
@@ -265,6 +290,7 @@ int main(void) {
 	test_foreign_frames_ignored();
 	test_command_frame();
 	test_button_box_v12();
+	test_functions();
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

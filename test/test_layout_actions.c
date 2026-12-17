@@ -116,7 +116,7 @@ static void test_sanitize(void) {
 	CHECK(layout_resize(&r, 0, 2, 3));
 }
 
-/* Firmware whitelist, isKlmDashButtonBoxCommandAllowed() in can_dash_klm.cpp */
+/* Firmware whitelist, isKlmCanButtonBoxCommandAllowed() in can_klm_prot.cpp */
 static int fw_allowed(int cmd) {
 	return cmd <= 70 || (cmd >= 76 && cmd <= 81);
 }
@@ -159,6 +159,17 @@ static void test_actions(void) {
 	CHECK(action_value_text(afr_up, &e, buf, sizeof(buf)) && strcmp(buf, "+0.02") == 0);
 	e.launch_armed = true;
 	CHECK(action_ecu_state(action_get(1), &e) == 1);
+
+	/* v1.3: B+0x0F gives the function state for bit buttons, the box included */
+	const action_t* launch = action_get(1);
+	CHECK(action_fn_state(launch, &e) == -1); /* ECU before v1.3: no B+0x0F */
+	e.seen[KLM_FUNCTIONS] = true;
+	e.fn_state[KLM_BTN_LAUNCH] = KLM_FN_ENGAGED;
+	e.fn_state[KLM_BTN_PIT1] = KLM_FN_UNUSED;
+	CHECK(action_fn_state(launch, &e) == KLM_FN_ENGAGED);
+	CHECK(action_fn_state(action_get(5), &e) == KLM_FN_UNUSED); /* PIT, a hold button */
+	CHECK(action_fn_state(t16, &e) == -1);                       /* button-box commands: no bit */
+	CHECK(action_fn_state(NULL, &e) == -1);
 }
 
 int main(void) {

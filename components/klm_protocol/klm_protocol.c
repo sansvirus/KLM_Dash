@@ -150,6 +150,18 @@ bool klm_decode(klm_ecu_state_t* s, uint32_t base_id, uint32_t id, const uint8_t
 		s->bbox_refused = bit(d[7], 4);
 		break;
 
+	case KLM_FUNCTIONS: { /* v1.3 */
+		const uint32_t states = d[0] | (d[1] << 8) | ((uint32_t)d[2] << 16) | ((uint32_t)d[3] << 24);
+		for (int n = 0; n < KLM_FN_COUNT; n++) {
+			s->fn_state[n] = (uint8_t)((states >> (2 * n)) & 3);
+		}
+		s->box_link_ok = bit(d[4], 1);
+		s->fn_shift_light = bit(d[4], 2);
+		s->fn_cut_active = bit(d[4], 3);
+		s->box_bbox_echo = d[5];
+		break;
+	}
+
 	case KLM_BUTTON_BOX: {
 		const int16_t trim = (int16_t)(d[0] | (d[1] << 8));
 		s->afr_trim = trim / 1000.0f;

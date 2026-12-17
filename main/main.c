@@ -1,6 +1,6 @@
 /*
  * KLM Dash firmware: Waveshare ESP32-S3-Touch-LCD-7, Guition JC8048W550, Waveshare ESP32-P4-WIFI6-Touch-LCD-7B.
- * Talks the KL Motorsport dash CAN protocol to an epicEFI ECU (klm_dash.md in sansvirus/epicefi_fw).
+ * Talks KLM_CAN_PROT, the KL Motorsport CAN protocol, to an epicEFI ECU (klm_can_prot.md in sansvirus/epicefi_fw).
  */
 
 #include "board.h"
