@@ -77,6 +77,10 @@ typedef struct {
 	uint32_t needle;
 	uint32_t hub, hub_ring;
 	uint32_t tile, frame, title; /* value tiles: background, 2 px frame, title */
+	/* optional, 0 / false in the older themes */
+	uint32_t tick;      /* with a band: ticks on the dark ring outside the band in this colour (red in the red zone),
+	                       the band then holds only the numbers, full size */
+	bool carbon;        /* a carbon weave in the centre, inside the band */
 } theme_t;
 
 static const theme_t THEMES[] = {
@@ -88,6 +92,8 @@ static const theme_t THEMES[] = {
 	                      0x081A2E, 0x6FB6E8, 0x0A1B2E, 0x2E6EA0, 0x9CC8EC },
 	/* STYLE_YELLOW */  { 0x0A0A0A, false, 0x1A1A1A, 0xF2C200, 0x111111, false, 0xFFFFFF, 0xF2C200, 0xE4202A, 0xD7261E,
 	                      0x0A0A0A, 0xF2C200, 0x141414, 0xF2C200, 0xF2C200 },
+	/* STYLE_CUP */     { 0x050505, true, 0x8E8E8E, 0xCFC9BC, 0x161616, false, 0xFF3B1F, 0xA9A49A, 0xD8201A, 0xF4F4F4,
+	                      0x101010, 0xA0A0A0, 0x080808, 0x3A3A3A, 0xFF3B1F, 0xEDEDED, true },
 };
 _Static_assert(sizeof(THEMES) / sizeof(THEMES[0]) == STYLE_LAST - STYLE_CLASSIC + 1, "one theme per analog style");
 
