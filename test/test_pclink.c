@@ -153,7 +153,7 @@ static void test_from_wire_sanitizes(void) {
 	CHECK(out.pages[0].count == 2 && out.pages[0].items[0].type == ITEM_TACH && out.pages[0].items[1].type == ITEM_DIAL);
 	CHECK(out.pages[0].items[1].id == CH_OIL_PRESS && out.pages[0].items[1].alarm_lo == 100);
 	CHECK(out.flat_style == STYLE_DARK);
-	w.flat_style = 5;
+	w.flat_style = STYLE_LAST + 3; /* unknown style */
 	pcs_from_wire(&w, &s_live, &out);
 	CHECK(out.flat_style == STYLE_RELIEF);
 
@@ -187,8 +187,8 @@ static void test_server(void) {
 	      strcmp(h.fw_version, "v9.9.9") == 0);
 
 	/* catalogs, paged until complete */
-	const int totals[4] = {CH_COUNT, action_count(), indicator_count(), ITEM_TYPE_LAST};
-	for (int kind = 0; kind < 4; kind++) {
+	const int totals[5] = {CH_COUNT, action_count(), indicator_count(), ITEM_TYPE_LAST, STYLE_LAST + 1};
+	for (int kind = 0; kind < 5; kind++) {
 		int got = 0, total = -1, pages = 0;
 		while (total < 0 || got < total) {
 			uint8_t arg[3] = {(uint8_t)kind, (uint8_t)got, (uint8_t)(got >> 8)};
@@ -202,6 +202,9 @@ static void test_server(void) {
 				CHECK(pcl_entry_decode(&r, (pcl_catalog_t)kind, &e));
 				CHECK(e.name[0] != 0);
 				if (kind == PCL_CAT_CHANNELS && got + i == CH_RPM) CHECK(e.max > e.min);
+				if (kind == PCL_CAT_STYLES) { /* every style the dash draws, by its number, with its name */
+					CHECK(e.id == got + i && strcmp(e.name, settings_style_name(e.id)) == 0);
+				}
 				if (kind == PCL_CAT_ITEM_TYPES) {
 					/* every type the dash draws, with its real minimum size and options */
 					uint8_t mw, mh;

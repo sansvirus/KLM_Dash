@@ -518,11 +518,18 @@ static void gauge_zone(lv_layer_t* layer, const gauge_t* g, float cx, float cy, 
 	lv_draw_arc(layer, &ad);
 }
 
-static void paint_text(lv_layer_t* layer, const lv_font_t* font, lv_color_t color, const char* text, float x, float y) {
+/* colour of the digits drawn on a dial face: white, or the analog theme's (amber at night...) */
+static lv_color_t face_text(const gauge_t* g) {
+	return g->classic ? HEX(theme()->inner) : C_TEXT;
+}
+
+static void paint_text_opa(lv_layer_t* layer, const lv_font_t* font, lv_color_t color, lv_opa_t opa, const char* text,
+                           float x, float y) {
 	lv_draw_label_dsc_t td;
 	lv_draw_label_dsc_init(&td);
 	td.font = font;
 	td.color = color;
+	td.opa = opa;
 	td.align = LV_TEXT_ALIGN_CENTER;
 	td.text = text;
 	td.text_local = 1;
@@ -532,9 +539,29 @@ static void paint_text(lv_layer_t* layer, const lv_font_t* font, lv_color_t colo
 	lv_draw_label(layer, &td, &ta);
 }
 
+static void paint_text(lv_layer_t* layer, const lv_font_t* font, lv_color_t color, const char* text, float x, float y) {
+	paint_text_opa(layer, font, color, LV_OPA_COVER, text, x, y);
+}
+
+static void ring_arc_caps(lv_layer_t* layer, float cx, float cy, float r, int width, uint32_t rgb, int a0, int a1, bool round);
+
 static void ring_arc(lv_layer_t* layer, float cx, float cy, float r, int width, uint32_t rgb, int a0, int a1) {
+	ring_arc_caps(layer, cx, cy, r, width, rgb, a0, a1, false);
+}
+
+/* A band from a0 to a1 with a round end where it meets the end of the scale (cap0 at a0, cap1 at a1)
+   and a square one where it meets another colour of the same band. */
+static void band_arc(lv_layer_t* layer, float cx, float cy, float r, int width, uint32_t rgb, int a0, int a1, bool cap0,
+                     bool cap1) {
+	ring_arc(layer, cx, cy, r, width, rgb, a0, a1);
+	if (cap0) ring_arc_caps(layer, cx, cy, r, width, rgb, a0, a0 + 1, true);
+	if (cap1) ring_arc_caps(layer, cx, cy, r, width, rgb, a1 - 1, a1, true);
+}
+
+static void ring_arc_caps(lv_layer_t* layer, float cx, float cy, float r, int width, uint32_t rgb, int a0, int a1, bool round) {
 	lv_draw_arc_dsc_t ad;
 	lv_draw_arc_dsc_init(&ad);
+	ad.rounded = round;
 	ad.center.x = (int32_t)cx;
 	ad.center.y = (int32_t)cy;
 	ad.radius = (uint16_t)r;
@@ -552,48 +579,82 @@ static void scale_number(char* buf, size_t n, float v) {
 }
 
 /*
- * Classic analog look (STYLE_CLASSIC): a silver bezel lit from above, a black face, white minor and
- * major ticks with numbers inside them, the red zone as a band inside the ticks. The needle pivots
- * on the centre (gauge_needle) under a hub (gauge_disc); readouts sit in the part the needle never
- * sweeps.
+ * Analog themes (STYLE_CLASSIC and after, palette from theme()): a bezel (silver lit from above or a
+ * plain ring), the face, an optional coloured band along the scale, minor and major ticks with
+ * numbers inside them, the red zone (a band inside the ticks, or filling the band). The needle
+ * pivots on the centre (gauge_needle) under a hub (gauge_disc); readouts sit in the part the needle
+ * never sweeps, which the band leaves dark.
  */
 static void gauge_paint_classic(lv_layer_t* layer, const gauge_t* g, float cx, float cy) {
+	const theme_t* th = theme();
 	const float R = (float)g->r;
 	const int bw = R >= 100 ? 7 : R >= 60 ? 5 : 4; /* bezel width */
-	ring_arc(layer, cx, cy, R, bw + 2, 0x2A2A2A, 0, 360);                     /* dark outer edge */
-	ring_arc(layer, cx, cy, R - 1, bw, 0x8E8E8E, 0, 360);                     /* metal */
-	ring_arc(layer, cx, cy, R - 1, bw, 0xC9C9C9, 200, 340);                   /* light from above */
-	ring_arc(layer, cx, cy, R - 1, bw / 2 + 1, 0xF0F0F0, 235, 305);          /* highlight */
-	ring_arc(layer, cx, cy, R - 1, bw, 0x5C5C5C, 25, 155);                    /* shade below */
-	ring_arc(layer, cx, cy, R - 1 - bw, 1, 0x1E1E1E, 0, 360);                 /* inner edge */
+	if (th->face) { /* the face, under everything */
+		lv_draw_rect_dsc_t fd;
+		lv_draw_rect_dsc_init(&fd);
+		fd.bg_color = HEX(th->face);
+		fd.radius = LV_RADIUS_CIRCLE;
+		lv_area_t fa = { (int32_t)(cx - R), (int32_t)(cy - R), (int32_t)(cx + R) - 1, (int32_t)(cy + R) - 1 };
+		lv_draw_rect(layer, &fd, &fa);
+	}
+	if (th->chrome) {
+		ring_arc(layer, cx, cy, R, bw + 2, 0x2A2A2A, 0, 360);            /* dark outer edge */
+		ring_arc(layer, cx, cy, R - 1, bw, 0x8E8E8E, 0, 360);            /* metal */
+		ring_arc(layer, cx, cy, R - 1, bw, 0xC9C9C9, 200, 340);          /* light from above */
+		ring_arc(layer, cx, cy, R - 1, bw / 2 + 1, 0xF0F0F0, 235, 305); /* highlight */
+		ring_arc(layer, cx, cy, R - 1, bw, 0x5C5C5C, 25, 155);           /* shade below */
+	} else {
+		ring_arc(layer, cx, cy, R, bw, th->bezel, 0, 360);
+	}
+	ring_arc(layer, cx, cy, R - 1 - bw, 1, 0x1E1E1E, 0, 360); /* inner edge */
 
 	const float rt = R - (float)bw - R * 0.05f; /* tick outer radius */
-	/* red zone: a band just inside the ticks */
+	/* numbers one size smaller on a band, so that the band stays a ring around a dark centre */
+	const bool band = th->band != 0;
+	const lv_font_t* nf = R >= 150 ? (band ? &lv_font_montserrat_28 : &lv_font_montserrat_36)
+	                    : R >= 100 ? (band ? &lv_font_montserrat_20 : &lv_font_montserrat_28)
+	                    : R >= 60 ? &lv_font_montserrat_16 : &lv_font_montserrat_14;
+	const float fh = (float)lv_font_get_line_height(nf);
+	const float rn = rt - R * 0.13f - fh * 0.62f; /* number centres */
+	const int a0 = g->start, a1 = g->start + g->sweep;
+	/* the band holds ticks and numbers on the rev counter and big dials; on a small dial only the ticks
+	   (a thick band would reach the value), the numbers then sit on the face */
+	const bool nums_on_band = band && (g->tach || R >= 100);
+	/* a dial's numbers can be 3 digits wide (225 km/h): more room inwards than one digit */
+	const float inward = g->tach ? fh * 0.62f : fh * 0.62f + R * 0.10f;
+	const int bandw = nums_on_band ? (int)(rt + R * 0.03f - (rn - inward)) : (int)(R * 0.19f);
+	const uint32_t num_ink = band && !nums_on_band ? th->inner : th->ink;
+	/* round ends on the rev counter; on a dial they would reach into the value under the hub */
+	const bool caps = g->tach;
+	if (band) band_arc(layer, cx, cy, rt + R * 0.03f, bandw, th->band, a0, a1, caps, caps);
+
+	/* red zone: fills the band, or a band just inside the ticks */
 	for (int z = 0; z < 2; z++) {
 		const float from = z ? g->zone_hi : g->lo, to = z ? g->hi : g->zone_lo;
 		if (isnan(from) || isnan(to) || to <= from) continue;
-		ring_arc(layer, cx, cy, rt, (int)(R * (g->tach ? 0.07f : 0.08f)) + 1, 0xD42A20,
-		         (int)gauge_angle(g, from), (int)gauge_angle(g, to));
+		const int z0 = (int)gauge_angle(g, from), z1 = (int)gauge_angle(g, to);
+		if (band) band_arc(layer, cx, cy, rt + R * 0.03f, bandw, th->red, z0, z1, caps && z0 <= a0, caps && z1 >= a1);
+		else ring_arc(layer, cx, cy, rt, (int)(R * (g->tach ? 0.07f : 0.08f)) + 1, th->red, z0, z1);
 	}
 
 	const int majors = g->tach ? (int)lroundf(g->hi - g->lo) : 4;
 	const int minors = g->tach ? 5 : 2;
 	lv_draw_line_dsc_t ld;
 	lv_draw_line_dsc_init(&ld);
-	ld.color = HEX(0xF4F4F4);
-	for (int i = 0; i <= majors * minors; i++) {
-		const bool major = i % minors == 0;
-		const float deg = (float)g->start + (float)g->sweep * (float)i / (float)(majors * minors);
-		const float r0 = rt - R * (major ? 0.13f : 0.06f);
-		ld.width = major ? (R >= 100 ? 4 : 3) : (R >= 100 ? 2 : 1);
-		polar(cx, cy, r0, deg, &ld.p1.x, &ld.p1.y);
-		polar(cx, cy, rt, deg, &ld.p2.x, &ld.p2.y);
-		lv_draw_line(layer, &ld);
+	for (int pass = th->glow ? 0 : 1; pass < 2; pass++) { /* pass 0: the halo, wider and faint */
+		ld.color = HEX(th->ink);
+		ld.opa = pass ? LV_OPA_COVER : LV_OPA_30;
+		for (int i = 0; i <= majors * minors; i++) {
+			const bool major = i % minors == 0;
+			const float deg = (float)g->start + (float)g->sweep * (float)i / (float)(majors * minors);
+			const float r0 = rt - R * (major ? 0.13f : 0.06f);
+			ld.width = (major ? (R >= 100 ? 4 : 3) : (R >= 100 ? 2 : 1)) + (pass ? 0 : 5);
+			polar(cx, cy, r0, deg, &ld.p1.x, &ld.p1.y);
+			polar(cx, cy, rt, deg, &ld.p2.x, &ld.p2.y);
+			lv_draw_line(layer, &ld);
+		}
 	}
 	/* numbers inside the major ticks */
-	const lv_font_t* nf = R >= 150 ? &lv_font_montserrat_36 : R >= 100 ? &lv_font_montserrat_28
-	                    : R >= 60 ? &lv_font_montserrat_16 : &lv_font_montserrat_14;
-	const float rn = rt - R * 0.13f - (float)lv_font_get_line_height(nf) * 0.62f;
 	char buf[12];
 	for (int i = 0; i <= majors; i++) {
 		if (!g->tach && (i == 0 || i == majors)) continue; /* dials: the ends sit where the value is */
@@ -601,26 +662,34 @@ static void gauge_paint_classic(lv_layer_t* layer, const gauge_t* g, float cx, f
 		lv_value_precise_t x, y;
 		polar(cx, cy, rn, deg, &x, &y);
 		scale_number(buf, sizeof(buf), g->lo + (g->hi - g->lo) * (float)i / (float)majors);
-		paint_text(layer, nf, HEX(0xF4F4F4), buf, (float)x, (float)y);
+		if (th->glow) { /* a faint copy a pixel around: back-lit print */
+			for (int k = 0; k < 4; k++) {
+				paint_text_opa(layer, nf, HEX(num_ink), LV_OPA_20, buf, (float)x + (k & 1 ? 1.5f : -1.5f),
+				               (float)y + (k & 2 ? 1.5f : -1.5f));
+			}
+		}
+		paint_text(layer, nf, HEX(num_ink), buf, (float)x, (float)y);
 	}
 	if (g->tach) {
-		/* fixed texts: the unit above the hub, the epicEFI name, the gear window, km/h */
-		paint_text(layer, R >= 150 ? &font_racing_40 : &font_racing_28, HEX(0xF4F4F4), "epicEFI", cx, cy - R * 0.25f);
-		paint_text(layer, R >= 150 ? &lv_font_montserrat_20 : &lv_font_montserrat_14, HEX(0xBEBEBE), "1/min\nx1000",
-		           cx - R * 0.26f, cy + R * 0.30f);
+		/* fixed texts: the epicEFI name above the hub, 1/min, the gear window, km/h */
+		/* inside the dark centre when there is a band */
+		paint_text(layer, R >= 150 ? &font_racing_40 : &font_racing_28, HEX(th->inner), "epicEFI", cx,
+		           cy - R * (band ? 0.20f : 0.25f));
+		paint_text(layer, R >= 150 ? &lv_font_montserrat_20 : &lv_font_montserrat_14, HEX(th->dim), "1/min\nx1000",
+		           cx - R * (band ? 0.18f : 0.26f), cy + R * (band ? 0.24f : 0.30f));
 		lv_draw_rect_dsc_t gb;
 		lv_draw_rect_dsc_init(&gb);
 		gb.bg_color = HEX(0x000000);
 		gb.radius = 4;
 		gb.border_width = 2;
-		gb.border_color = HEX(0x8E8E8E);
+		gb.border_color = HEX(th->hub_ring);
 		const float gs = R * 0.26f, gx = cx + R * 0.30f, gy = cy + R * 0.62f;
 		lv_area_t ga = { (int32_t)(gx - gs / 2), (int32_t)(gy - gs / 2), (int32_t)(gx + gs / 2) - 1, (int32_t)(gy + gs / 2) - 1 };
 		lv_draw_rect(layer, &gb, &ga);
-		paint_text(layer, R >= 150 ? &lv_font_montserrat_16 : &lv_font_montserrat_14, HEX(0xBEBEBE), "km/h", cx + R * 0.62f,
+		paint_text(layer, R >= 150 ? &lv_font_montserrat_16 : &lv_font_montserrat_14, HEX(th->dim), "km/h", cx + R * 0.62f,
 		           cy + R * 0.40f);
 	} else if (g->unit && g->unit[0]) { /* under the hub, above the value */
-		paint_text(layer, R >= 72 ? &lv_font_montserrat_16 : &lv_font_montserrat_14, HEX(0xBEBEBE), g->unit, cx, cy + R * 0.27f);
+		paint_text(layer, R >= 72 ? &lv_font_montserrat_16 : &lv_font_montserrat_14, HEX(th->dim), g->unit, cx, cy + R * 0.27f);
 	}
 }
 
@@ -797,16 +866,16 @@ static lv_obj_t* gauge_disc(lv_obj_t* parent, gauge_t* g, int d) {
 	g->needle = lv_line_create(g->disc);
 	lv_obj_set_pos(g->needle, 0, 0);
 	lv_obj_set_size(g->needle, 2 * g->r, 2 * g->r);
-	lv_obj_set_style_line_color(g->needle, g->classic ? C_CLASSIC_NEEDLE : HEX(0xFFFFFF), 0);
+	lv_obj_set_style_line_color(g->needle, g->classic ? HEX(theme()->needle) : HEX(0xFFFFFF), 0);
 	lv_obj_set_style_line_width(g->needle, g->tach ? 5 : 3, 0);
 	lv_obj_set_style_line_rounded(g->needle, true, 0);
 	g->cap = NULL;
 	if (g->classic) { /* the hub covers the pivot (drawn over the needle) */
 		const int cd = (int)(g->r * (g->tach ? 0.17f : 0.20f)) | 1;
-		g->cap = box(g->disc, HEX(0x111111), LV_RADIUS_CIRCLE);
+		g->cap = box(g->disc, HEX(theme()->hub), LV_RADIUS_CIRCLE);
 		lv_obj_set_size(g->cap, cd, cd);
 		lv_obj_set_style_border_width(g->cap, g->r >= 100 ? 3 : 2, 0);
-		lv_obj_set_style_border_color(g->cap, HEX(0x8E8E8E), 0);
+		lv_obj_set_style_border_color(g->cap, HEX(theme()->hub_ring), 0);
 		lv_obj_center(g->cap);
 		lv_obj_remove_flag(g->cap, LV_OBJ_FLAG_CLICKABLE);
 	}
@@ -1017,7 +1086,7 @@ static void build_dial(lv_obj_t* parent, item_view_t* v, const layout_item_t* it
 	const int R = g->r;
 	const lv_font_t* vf = g->classic ? (R >= 72 ? &font_sharetech_30 : &font_sharetech_22)
 	                    : R >= 72 ? &font_sharetech_40 : R >= 52 ? &font_sharetech_30 : &font_sharetech_22;
-	g->value = label(disc, vf, C_TEXT, "--");
+	g->value = label(disc, vf, face_text(g), "--");
 	/* classic: the value under the hub, where the needle never goes (the gap is at the bottom) */
 	lv_obj_align(g->value, LV_ALIGN_CENTER, 0, g->classic ? (int32_t)(R * (below ? 0.52f : 0.48f)) : -(int32_t)(R * 0.04f));
 	/* unit under the value (painted with the dial), title alone in the gap at the bottom */
@@ -1026,7 +1095,7 @@ static void build_dial(lv_obj_t* parent, item_view_t* v, const layout_item_t* it
 	/* classic, title inside: a smaller line low in the gap, between the bezel and the value */
 	const lv_font_t* tfi = g->classic && !below ? &font_sharetech_16 : tf;
 	const int thi = lv_font_get_line_height(tfi);
-	g->title = label(below ? v->root : disc, tfi, C_DARK_TITLE, it->label[0] ? it->label : c->name);
+	g->title = label(below ? v->root : disc, tfi, g->classic ? HEX(theme()->title) : C_DARK_TITLE, it->label[0] ? it->label : c->name);
 	lv_obj_set_size(g->title, below ? w : (int32_t)(R * (g->classic ? 1.1f : 1.0f)), below ? th : thi);
 	lv_obj_set_style_text_align(g->title, LV_TEXT_ALIGN_CENTER, 0);
 	lv_label_set_long_mode(g->title, LV_LABEL_LONG_DOT);
@@ -1052,8 +1121,8 @@ static void update_dial(item_view_t* v, bool slow) {
 	set_text(g->value, buf);
 	tile_t probe = { .channel = g->channel, .alarm_lo = g->alarm_lo, .alarm_hi = g->alarm_hi };
 	const bool alarm = tile_alarm(&probe, vb);
-	set_fg(g->value, &g->value_cache, alarm ? (FLASH_SLOW ? HEX(0xFF3B30) : C_TEXT)
-		: (isnan(val) || !s_snap.ecu_link_ok ? C_SUBTLE : C_TEXT));
+	set_fg(g->value, &g->value_cache, alarm ? (FLASH_SLOW ? HEX(0xFF3B30) : face_text(g))
+		: (isnan(val) || !s_snap.ecu_link_ok ? C_SUBTLE : face_text(g)));
 	flash_ring(g, alarm && FLASH_SLOW);
 }
 
@@ -1095,7 +1164,7 @@ static void build_tach(lv_obj_t* parent, item_view_t* v, const layout_item_t* it
 	/* the epicEFI name, km/h and RPM x1000 are painted with the dial (gauge_paint) */
 	g->value_font = g->classic ? (R >= 150 ? &font_sharetech_40 : &font_sharetech_30)
 	                           : R >= 150 ? &font_sharetech_80 : &font_sharetech_56;
-	g->value = label(disc, g->value_font, C_TEXT, "--");
+	g->value = label(disc, g->value_font, face_text(g), "--");
 	g->gear_box = box(disc, HEX(0x000000), 8); /* frame painted with the dial: only holds the digit */
 	lv_obj_set_style_bg_opa(g->gear_box, LV_OPA_TRANSP, 0);
 	if (g->classic) {
@@ -1104,7 +1173,7 @@ static void build_tach(lv_obj_t* parent, item_view_t* v, const layout_item_t* it
 		lv_obj_align(g->value, LV_ALIGN_CENTER, (int32_t)(R * 0.34f), (int32_t)(R * 0.22f));
 		lv_obj_set_size(g->gear_box, (int32_t)(R * 0.26f), (int32_t)(R * 0.26f));
 		lv_obj_align(g->gear_box, LV_ALIGN_CENTER, (int32_t)(R * 0.30f), (int32_t)(R * 0.62f));
-		v->gear = label(g->gear_box, R >= 150 ? &font_sharetech_40 : &font_sharetech_30, C_TEXT, "N");
+		v->gear = label(g->gear_box, R >= 150 ? &font_sharetech_40 : &font_sharetech_30, face_text(g), "N");
 	} else {
 		lv_obj_align(g->value, LV_ALIGN_CENTER, 0, -(int32_t)(R * 0.04f));
 		lv_obj_set_size(g->gear_box, (int32_t)(R * 0.40f), (int32_t)(R * 0.40f));
@@ -1125,7 +1194,7 @@ static void build_tach(lv_obj_t* parent, item_view_t* v, const layout_item_t* it
 	}
 	g->rpm_text = NULL;
 	if (spare >= 70) {
-		g->rpm_text = label(v->root, &font_sharetech_30, C_DARK_TITLE, "");
+		g->rpm_text = label(v->root, &font_sharetech_30, g->classic ? HEX(theme()->dim) : C_DARK_TITLE, "");
 		lv_obj_align(g->rpm_text, LV_ALIGN_BOTTOM_MID, 0, 0);
 	}
 	tach_range(g, NAN);
@@ -1163,7 +1232,7 @@ static void update_tach(item_view_t* v, bool slow) {
 	char buf[16];
 	fmt_value(buf, sizeof(buf), "%.0f", e->speed_kph);
 	set_text(g->value, buf);
-	set_fg(g->value, &g->value_cache, isnan(e->speed_kph) || !s_snap.ecu_link_ok ? C_SUBTLE : C_TEXT);
+	set_fg(g->value, &g->value_cache, isnan(e->speed_kph) || !s_snap.ecu_link_ok ? C_SUBTLE : face_text(g));
 	set_text(v->gear, gear_text(e->gear));
 	if (g->rpm_text) {
 		fmt_value(buf, sizeof(buf), "%.0f", isnan(e->rpm) ? NAN : roundf(e->rpm / 10) * 10);

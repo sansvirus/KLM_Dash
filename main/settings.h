@@ -24,7 +24,13 @@
 #define STYLE_FLAT 1
 #define STYLE_DARK 2 /* grey tiles without colours, Share Tech digits (look of the epicEFI dash) */
 #define STYLE_CLASSIC 3 /* analog look: black dials, white numbers, silver bezels, full needles; tiles as dark */
-#define STYLE_LAST STYLE_CLASSIC
+/* more analog themes: the classic dials with another palette (ui.c THEMES) */
+#define STYLE_NIGHT 4   /* black faces, glowing orange ticks and numbers (night-lit cluster) */
+#define STYLE_BLUE 5    /* deep blue faces, white ticks, red needle (race display) */
+#define STYLE_YELLOW 6  /* yellow scale ring with black ticks, black centre, solid red zone */
+#define STYLE_LAST STYLE_YELLOW
+/* the style's name as shown on the dash and sent to KLM Studio (French, translate with T()), NULL past STYLE_LAST */
+const char* settings_style_name(int style);
 #define PAGE_NAME_LEN 10    /* 9 characters + NUL */
 #define SETTINGS_VERSION_CURRENT 6 /* blob version, also sent to KLM Studio (pc_link_server.c) */
 

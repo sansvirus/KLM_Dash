@@ -108,6 +108,55 @@ static void p_classique(dash_settings_t* s) {
 	s->flat_style = STYLE_CLASSIC;
 }
 
+/* 2d. night: the cluster as it looks with the lights on, glowing orange on black */
+static void p_nuit(dash_settings_t* s) {
+	settings_defaults(s);
+	clear_page(s, 0, "NUIT");
+	dial(s, 0, CH_FUEL_LEVEL, 0, 0, 2, 2);
+	snprintf(s->pages[0].items[s->pages[0].count - 1].label, sizeof(s->pages[0].items[0].label), "Essence");
+	place(s, 0, item(ITEM_TACH, 0, 2, 0, 2, 4));
+	dial(s, 0, CH_T_CLT, 4, 0, 2, 2);
+	dial(s, 0, CH_OIL_PRESS, 0, 2, 1, 2);
+	dial(s, 0, CH_VBATT, 1, 2, 1, 2);
+	dial(s, 0, CH_T_OIL, 4, 2, 1, 2);
+	dial(s, 0, CH_T_AMBIENT, 5, 2, 1, 2);
+	no_shift_lights(s, 0);
+	s->flat_style = STYLE_NIGHT;
+}
+
+/* 2e. blue race display: rev counter and boost dial, a block of values under the boost */
+static void p_bleu(dash_settings_t* s) {
+	settings_defaults(s);
+	clear_page(s, 0, "RACE");
+	place(s, 0, item(ITEM_TACH, 0, 0, 0, 2, 4));
+	dial(s, 0, CH_MAP, 2, 0, 2, 2);
+	dial(s, 0, CH_SPEED, 4, 0, 2, 2);
+	static const uint8_t ch[8] = {
+		CH_T_CLT, CH_OIL_PRESS, CH_LAMBDA1, CH_VBATT,
+		CH_T_IAT, CH_FUEL_PRESS, CH_TIMING, CH_EGT_MAX,
+	};
+	for (int i = 0; i < 8; i++) value(s, 0, ch[i], 2 + i % 4, 2 + i / 4, 1, 1);
+	s->flat_style = STYLE_BLUE;
+}
+
+/* 2f. yellow: four values down each side, rev counter and boost in the middle */
+static void p_jaune(dash_settings_t* s) {
+	settings_defaults(s);
+	clear_page(s, 0, "JAUNE");
+	static const uint8_t left[4] = { CH_MAP, CH_T_CLT, CH_T_IAT, CH_INJ_DUTY };
+	static const uint8_t right[4] = { CH_TIMING, CH_TPS, CH_VBATT, CH_OIL_PRESS };
+	for (int i = 0; i < 4; i++) {
+		value(s, 0, left[i], 0, i, 1, 1);
+		value(s, 0, right[i], 5, i, 1, 1);
+	}
+	place(s, 0, item(ITEM_TACH, 0, 1, 0, 2, 4));
+	dial(s, 0, CH_SPEED, 3, 0, 2, 2);
+	dial(s, 0, CH_LAMBDA1, 3, 2, 1, 2);
+	dial(s, 0, CH_FUEL_PRESS, 4, 2, 1, 2);
+	no_shift_lights(s, 0);
+	s->flat_style = STYLE_YELLOW;
+}
+
 static void p_piste(dash_settings_t* s) {
 	settings_defaults(s);
 	clear_page(s, 0, "PISTE");
@@ -209,6 +258,15 @@ static const preset_t PRESETS[] = {
 	{ "classique", "Classique",
 	  "Look de compteur analogique : cadrans noirs à chiffres blancs, cerclages argent, aiguilles orange. Compte-tours au centre (vitesse et rapport en bas à droite), température d'eau et pression d'huile en grand, batterie, essence, huile et lambda autour. Avec un firmware du dash plus ancien, le style Relief s'affiche à la place.",
 	  p_classique },
+	{ "nuit", "Nuit",
+	  "Le tableau de bord la nuit : graduations et chiffres orange qui brillent sur fond noir, aiguilles orange. Essence et eau en grand autour du compte-tours, pression d'huile, batterie, huile et température extérieure en dessous. Avec un firmware du dash plus ancien, le style Relief s'affiche à la place.",
+	  p_nuit },
+	{ "bleu", "Bleu course",
+	  "Écran de course bleu : cadrans bleu nuit à graduations blanches, aiguilles rouges, cadres bleu clair. Compte-tours à gauche avec les LED de shift, boost et vitesse en cadrans, huit valeurs en dessous. Avec un firmware du dash plus ancien, le style Relief s'affiche à la place.",
+	  p_bleu },
+	{ "jaune", "Jaune",
+	  "Couronnes jaunes à graduations noires, centre noir, zone rouge pleine, aiguilles rouges, cadres jaunes. Quatre valeurs de chaque côté, compte-tours et vitesse au milieu, lambda et pression d'essence. Avec un firmware du dash plus ancien, le style Relief s'affiche à la place.",
+	  p_jaune },
 	{ "cadrans_sans_led", "Cadrans sombre sans LED",
 	  "Comme « Cadrans sombre », sans la rangée de LED de shift au-dessus du compte-tours rond : le cercle rouge clignote toujours au régime de passage. Avec un firmware du dash plus ancien, les LED restent affichées.",
 	  p_cadrans_sans_led },

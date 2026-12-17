@@ -302,6 +302,11 @@ static bool convert_v3(const v3_settings_t* old, dash_settings_t* s) {
 	return true;
 }
 
+const char* settings_style_name(int style) {
+	static const char* const NAMES[STYLE_LAST + 1] = { "Relief", "Plat", "Sombre", "Classique", "Nuit", "Bleu", "Jaune" };
+	return style >= 0 && style <= STYLE_LAST ? NAMES[style] : NULL;
+}
+
 void settings_validate(dash_settings_t* s) {
 	if (s->pressure_unit >= PRESSURE_UNIT_COUNT) {
 		s->pressure_unit = PRESSURE_BAR;
