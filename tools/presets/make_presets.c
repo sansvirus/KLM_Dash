@@ -173,6 +173,21 @@ static void p_cup(dash_settings_t* s) {
 	s->flat_style = STYLE_CUP;
 }
 
+/* 2h. racing: segment rev bar across the top, big gear in the middle, four boxes each side */
+static void p_racing(dash_settings_t* s) {
+	settings_defaults(s);
+	clear_page(s, 0, "RACING");
+	place(s, 0, item(ITEM_RPM, 0, 0, 0, 6, 2));
+	place(s, 0, item(ITEM_GEAR, 0, 2, 2, 2, 2));
+	static const uint8_t left[4] = { CH_T_CLT, CH_T_IAT, CH_LAMBDA1, CH_TPS };
+	static const uint8_t right[4] = { CH_MAP, CH_OIL_PRESS, CH_FUEL_LEVEL, CH_VBATT };
+	for (int i = 0; i < 4; i++) {
+		value(s, 0, left[i], i % 2, 2 + i / 2, 1, 1);
+		value(s, 0, right[i], 4 + i % 2, 2 + i / 2, 1, 1);
+	}
+	s->flat_style = STYLE_RACE;
+}
+
 static void p_piste(dash_settings_t* s) {
 	settings_defaults(s);
 	clear_page(s, 0, "PISTE");
@@ -286,6 +301,9 @@ static const preset_t PRESETS[] = {
 	{ "cup", "Cup",
 	  "Combiné de coupé : grands disques clairs satinés à gros chiffres noirs, graduations blanches sur couronne noire, centre carbone, aiguilles blanches, valeurs rouges façon écran LCD. Compte-tours à gauche, vitesse à droite, eau et essence en petit au milieu, pression et température d'huile, lambda et batterie dessous. Avec un firmware du dash plus ancien, le style Relief s'affiche à la place.",
 	  p_cup },
+	{ "racing", "Racing",
+	  "Écran de course numérique : barre de régime en segments qui monte en rampe (orange, rouge près du rupteur), chiffres du régime en grand, 12 LED de shift, vitesse en haut à gauche, grand rapport engagé au milieu. Huit cases avec leur échelle min / max qui se remplissent en orange : eau, air, lambda, papillon, MAP, pression d'huile, essence, batterie. Avec un firmware du dash plus ancien, le style Relief s'affiche à la place.",
+	  p_racing },
 	{ "cadrans_sans_led", "Cadrans sombre sans LED",
 	  "Comme « Cadrans sombre », sans la rangée de LED de shift au-dessus du compte-tours rond : le cercle rouge clignote toujours au régime de passage. Avec un firmware du dash plus ancien, les LED restent affichées.",
 	  p_cadrans_sans_led },

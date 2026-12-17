@@ -29,7 +29,9 @@
 #define STYLE_BLUE 5    /* deep blue faces, white ticks, red needle (race display) */
 #define STYLE_YELLOW 6  /* yellow scale ring with black ticks, black centre, solid red zone */
 #define STYLE_CUP 7     /* satin light disc with big black numbers, white ticks outside it, carbon centre, red LCD values */
-#define STYLE_LAST STYLE_CUP
+#define STYLE_CLASSIC_LAST STYLE_CUP /* last analog theme (ui.c THEMES) */
+#define STYLE_RACE 8    /* digital race display: rising segment rev bar, big gear, value boxes with scale and fill */
+#define STYLE_LAST STYLE_RACE
 /* the style's name as shown on the dash and sent to KLM Studio (French, translate with T()), NULL past STYLE_LAST */
 const char* settings_style_name(int style);
 #define PAGE_NAME_LEN 10    /* 9 characters + NUL */

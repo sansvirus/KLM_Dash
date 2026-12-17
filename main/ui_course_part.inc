@@ -963,6 +963,8 @@ typedef struct {
 	bool rpm_show_limit;
 	uint32_t rpm_color_cache;
 	int32_t rpm_range;
+	struct race_rpm* race;       /* ITEM_RPM in the race style (allocated, freed with the root) */
+	struct slant_s* slant;       /* ITEM_GEAR in the race style: slanted gear */
 	lv_obj_t *gear, *speed;      /* ITEM_GEAR, ITEM_TACH */
 	gauge_t gauge;               /* ITEM_DIAL, ITEM_TACH */
 	action_btn_t btn;            /* ITEM_BUTTON */
@@ -996,10 +998,284 @@ static layout_t* page_layout(int p) {
 static void item_event_cb(lv_event_t* e);
 
 /*
+ * Race style rev counter: a row of vertical segments whose outline rises from the left, runs flat,
+ * then closes in a wedge at the limiter; scale numbers (1000s) along the top of the outline, red
+ * near the limiter; a base line marked RPM. Two rows or more add the rpm in big digits under it,
+ * the speed in the top-left corner (left free by the low start of the outline) and, if tall
+ * enough, 12 shift lights on top. Segments are plain objects: a rpm change only recolours the
+ * few segments it crosses.
+ */
+/*
+ * Slanted text (race style digits). LVGL's software renderer cannot skew (that needs
+ * LV_DRAW_TRANSFORM_USE_MATRIX), so the text is drawn upright into an ARGB8888 buffer, then
+ * scaled and sheared by hand into an RGB565 canvas, only when the text or its colour changes.
+ */
+typedef struct slant_s {
+	lv_obj_t *src_canvas, *canvas;
+	lv_draw_buf_t *src, *dst;
+	const lv_font_t* font;
+	float scale;
+	uint32_t fg, bg; /* 0xRRGGBB */
+	char text[12];
+} slant_t;
+
+static void slant_free_cb(lv_event_t* e) {
+	slant_t* s = lv_event_get_user_data(e);
+	if (s->src) lv_draw_buf_destroy(s->src);
+	if (s->dst) lv_draw_buf_destroy(s->dst);
+	lv_free(s);
+}
+
+/* `chars`: the widest text it will hold; w x h: the canvas, placed by the caller. NULL without memory. */
+static slant_t* slant_create(lv_obj_t* parent, const lv_font_t* font, int chars, float scale, int w, int h, uint32_t bg) {
+	slant_t* s = lv_malloc_zeroed(sizeof(*s));
+	if (!s) return NULL;
+	const int sw = lv_font_get_glyph_width(font, '8', 0) * chars + 8, sh = lv_font_get_line_height(font);
+	s->src = lv_draw_buf_create((uint32_t)sw, (uint32_t)sh, LV_COLOR_FORMAT_ARGB8888, 0);
+	s->dst = lv_draw_buf_create((uint32_t)w, (uint32_t)h, LV_COLOR_FORMAT_RGB565, 0);
+	s->canvas = lv_canvas_create(parent);
+	lv_obj_add_event_cb(s->canvas, slant_free_cb, LV_EVENT_DELETE, s);
+	if (!s->src || !s->dst) {
+		lv_obj_delete(s->canvas);
+		return NULL;
+	}
+	s->src_canvas = lv_canvas_create(parent);
+	lv_canvas_set_draw_buf(s->src_canvas, s->src);
+	lv_obj_add_flag(s->src_canvas, LV_OBJ_FLAG_HIDDEN);
+	lv_canvas_set_draw_buf(s->canvas, s->dst);
+	lv_obj_remove_flag(s->canvas, LV_OBJ_FLAG_CLICKABLE);
+	s->font = font;
+	s->scale = scale;
+	s->bg = bg;
+	s->fg = 0xFFFFFFFF; /* not a colour: the first slant_set draws */
+	return s;
+}
+
+static void slant_set(slant_t* s, const char* text, uint32_t fg) {
+	if (s->fg == fg && strcmp(s->text, text) == 0) return;
+	s->fg = fg;
+	snprintf(s->text, sizeof(s->text), "%s", text);
+	/* upright, white on transparent */
+	lv_canvas_fill_bg(s->src_canvas, lv_color_black(), LV_OPA_TRANSP);
+	lv_layer_t layer;
+	lv_canvas_init_layer(s->src_canvas, &layer);
+	const int sw = (int)s->src->header.w, sh = (int)s->src->header.h;
+	lv_draw_label_dsc_t td;
+	lv_draw_label_dsc_init(&td);
+	td.font = s->font;
+	td.color = lv_color_white();
+	td.align = LV_TEXT_ALIGN_CENTER;
+	td.text = s->text;
+	td.text_local = 1;
+	lv_area_t ta = { 0, 0, sw - 1, sh - 1 };
+	lv_draw_label(&layer, &td, &ta);
+	lv_canvas_finish_layer(s->src_canvas, &layer);
+	/* scaled and sheared (top to the right) into the canvas, with bilinear filtering */
+	const int w = (int)s->dst->header.w, h = (int)s->dst->header.h;
+	const float k = 0.22f, inv = 1.0f / s->scale; /* about 12 degrees */
+	const uint32_t f = fg, b = s->bg;
+	const int fr = (int)(f >> 16 & 0xFF), fgc = (int)(f >> 8 & 0xFF), fb = (int)(f & 0xFF);
+	const int br = (int)(b >> 16 & 0xFF), bgc = (int)(b >> 8 & 0xFF), bb = (int)(b & 0xFF);
+	const uint8_t* src = s->src->data;
+	const uint32_t sst = s->src->header.stride;
+	for (int y = 0; y < h; y++) {
+		uint16_t* out = (uint16_t*)(s->dst->data + (size_t)y * s->dst->header.stride);
+		const float dy = (float)y - (float)h * 0.5f;
+		const float syf = dy * inv + (float)sh * 0.5f - 0.5f;
+		const int sy = (int)floorf(syf);
+		const float ty = syf - (float)sy;
+		for (int x = 0; x < w; x++) {
+			const float sxf = ((float)x - (float)w * 0.5f + dy * k) * inv + (float)sw * 0.5f - 0.5f;
+			const int sx = (int)floorf(sxf);
+			const float tx = sxf - (float)sx;
+			float a = 0;
+			if (sx >= -1 && sx < sw && sy >= -1 && sy < sh) {
+				float a00 = 0, a01 = 0, a10 = 0, a11 = 0;
+				if (sy >= 0 && sx >= 0) a00 = src[(size_t)sy * sst + (size_t)sx * 4 + 3];
+				if (sy >= 0 && sx + 1 < sw) a01 = src[(size_t)sy * sst + (size_t)(sx + 1) * 4 + 3];
+				if (sy + 1 < sh && sx >= 0) a10 = src[(size_t)(sy + 1) * sst + (size_t)sx * 4 + 3];
+				if (sy + 1 < sh && sx + 1 < sw) a11 = src[(size_t)(sy + 1) * sst + (size_t)(sx + 1) * 4 + 3];
+				a = ((a00 * (1 - tx) + a01 * tx) * (1 - ty) + (a10 * (1 - tx) + a11 * tx) * ty) / 255.0f;
+			}
+			const int r = br + (int)((float)(fr - br) * a), g = bgc + (int)((float)(fgc - bgc) * a),
+			          bl = bb + (int)((float)(fb - bb) * a);
+			out[x] = (uint16_t)((r >> 3) << 11 | (g >> 2) << 5 | bl >> 3);
+		}
+	}
+	lv_obj_invalidate(s->canvas);
+}
+
+#define RACE_SEGS_MAX 48
+#define RACE_SCALE_MAX 13
+#define RACE_DOTS 12
+typedef struct race_rpm {
+	lv_obj_t* seg[RACE_SEGS_MAX];
+	uint8_t seg_state[RACE_SEGS_MAX]; /* 0 unlit, 1 lit, 2 red, 0xFF unknown */
+	lv_obj_t* num[RACE_SCALE_MAX];
+	lv_obj_t* dots[RACE_DOTS];
+	slant_t* digits;
+	lv_obj_t* speed;
+	int16_t nseg, ndots, dot_key, w, yb, area_h, nh;
+	int32_t range; /* scale end, a multiple of 1000 rpm */
+} race_rpm_t;
+
+/* the outline at f (0..1 along the scale): bottom and top of the segment, as fractions of the height */
+static void race_seg_span(float f, float* lo, float* hi) {
+	*hi = fminf(1.0f, 0.18f + 0.82f * f / 0.36f);
+	*lo = f > 0.86f ? (f - 0.86f) / 0.14f * 0.92f : 0.0f;
+	if (*hi - *lo < 0.08f) *lo = *hi - 0.08f;
+}
+
+static void race_free_cb(lv_event_t* e) {
+	lv_free(lv_event_get_user_data(e));
+}
+
+static void race_scale(race_rpm_t* r, int32_t range) {
+	const int kmax = (int)(range / 1000);
+	for (int k = 0; k < RACE_SCALE_MAX; k++) {
+		lv_obj_t* n = r->num[k];
+		if (k == 0 || k > kmax) { /* 0 is left out: the speed sits there */
+			lv_obj_add_flag(n, LV_OBJ_FLAG_HIDDEN);
+			continue;
+		}
+		char buf[4];
+		snprintf(buf, sizeof(buf), "%d", k);
+		lv_label_set_text(n, buf);
+		lv_obj_set_style_text_color(n, (int32_t)k * 1000 > range - 2000 ? C_RACE_RED : C_RACE_TEXT, 0);
+		float lo, hi;
+		race_seg_span((float)k / (float)kmax, &lo, &hi);
+		const int x = r->w * k / kmax, y = r->yb - (int)(hi * (float)r->area_h) - r->nh - 2;
+		lv_obj_set_pos(n, x - (k == kmax ? 16 : 6), y);
+		lv_obj_remove_flag(n, LV_OBJ_FLAG_HIDDEN);
+	}
+}
+
+static bool build_rpm_race(lv_obj_t* parent, item_view_t* v, int w, int h, int gw, int gh) {
+	race_rpm_t* r = lv_malloc_zeroed(sizeof(*r));
+	if (!r) return false; /* the plain rev counter instead */
+	v->root = box(parent, C_BG, 0);
+	lv_obj_set_size(v->root, w, h);
+	lv_obj_add_event_cb(v->root, race_free_cb, LV_EVENT_DELETE, r);
+	v->race = r;
+	const bool tall = gh >= 2;
+	r->w = (int16_t)w;
+	r->nh = (int16_t)lv_font_get_line_height(&font_sharetech_22);
+	int top = 0;
+	r->ndots = tall && h >= 160 ? RACE_DOTS : 0;
+	if (r->ndots) {
+		const int dd = 14, gap = (w - r->ndots * dd) / (r->ndots + 1);
+		for (int i = 0; i < r->ndots; i++) {
+			r->dots[i] = box(v->root, HEX(0x1A1A1A), LV_RADIUS_CIRCLE);
+			lv_obj_set_size(r->dots[i], dd, dd);
+			lv_obj_set_pos(r->dots[i], gap + i * (dd + gap), 2);
+		}
+		top = dd + 4;
+	}
+	r->dot_key = -1;
+	const lv_font_t* df = h >= 230 ? &font_sharetech_80 : &font_sharetech_56;
+	const int dh = tall ? lv_font_get_line_height(df) - 6 : 0;
+	const int y0 = top + r->nh;                        /* top of the tallest segment */
+	r->area_h = (int16_t)(h - y0 - (tall ? dh + 10 : 6));
+	r->yb = (int16_t)(y0 + r->area_h);                 /* bottom of the segments */
+	r->nseg = (int16_t)(w / 16 < 16 ? 16 : w / 16 > RACE_SEGS_MAX ? RACE_SEGS_MAX : w / 16);
+	const float sw = (float)w / (float)r->nseg;
+	for (int i = 0; i < r->nseg; i++) {
+		float lo, hi;
+		race_seg_span(((float)i + 0.5f) / (float)r->nseg, &lo, &hi);
+		const int y1 = r->yb - (int)(lo * (float)r->area_h), y2 = r->yb - (int)(hi * (float)r->area_h);
+		lv_obj_t* s = box(v->root, C_RACE_UNLIT, 0);
+		lv_obj_set_pos(s, (int)((float)i * sw), y2);
+		lv_obj_set_size(s, (int)sw - 3 < 2 ? 2 : (int)sw - 3, y1 - y2 < 3 ? 3 : y1 - y2);
+		r->seg[i] = s;
+		r->seg_state[i] = 0xFF;
+	}
+	/* base line under the segments, marked RPM */
+	lv_obj_t* line = box(v->root, C_RACE_LINE, 0);
+	lv_obj_set_size(line, w - w / 5, 2);
+	lv_obj_set_pos(line, w / 5, r->yb + 3);
+	lv_obj_t* rl = label(v->root, &font_sharetech_16, C_RACE_DIM, "RPM");
+	lv_obj_set_style_bg_color(rl, C_BG, 0);
+	lv_obj_set_style_bg_opa(rl, LV_OPA_COVER, 0);
+	lv_obj_set_style_pad_hor(rl, 5, 0);
+	lv_obj_set_pos(rl, w * 62 / 100, r->yb + 4 - lv_font_get_line_height(&font_sharetech_16) / 2);
+	for (int k = 0; k < RACE_SCALE_MAX; k++) r->num[k] = label(v->root, &font_sharetech_22, C_RACE_TEXT, "");
+	r->range = 8000;
+	race_scale(r, r->range);
+	r->digits = NULL;
+	r->speed = NULL;
+	if (tall) {
+		const int dw = lv_font_get_glyph_width(df, '8', 0) * 5 + 40;
+		r->digits = slant_create(v->root, df, 5, 1.0f, dw, lv_font_get_line_height(df), 0x000000);
+		if (r->digits) lv_obj_align(r->digits->canvas, LV_ALIGN_TOP_MID, 0, r->yb + 8);
+		if (gw >= 3) { /* speed in the corner the outline leaves free */
+			r->speed = label(v->root, &font_sharetech_40, C_RACE_TEXT, "--");
+			lv_obj_set_pos(r->speed, 4, top);
+			lv_obj_t* kmh = label(v->root, &font_sharetech_16, C_RACE_DIM, "km/h");
+			lv_obj_set_pos(kmh, 6, top + lv_font_get_line_height(&font_sharetech_40) - 4);
+		}
+	}
+	return true;
+}
+
+static void update_rpm_race(item_view_t* v, bool slow) {
+	race_rpm_t* r = v->race;
+	const klm_ecu_state_t* e = &s_snap.ecu;
+	const float rpm = isnan(e->rpm) ? 0 : e->rpm;
+	const float max_rpm = (isnan(e->rev_limit_rpm) || e->rev_limit_rpm < 1000) ? 8000 : e->rev_limit_rpm;
+	int32_t range = (int32_t)ceilf(max_rpm / 1000.0f) * 1000;
+	range = range < 3000 ? 3000 : range > 12000 ? 12000 : range;
+	if (range != r->range) {
+		r->range = range;
+		race_scale(r, range);
+	}
+	const bool shift = e->shift_light || e->cut_active;
+	int lit = (int)(rpm * (float)r->nseg / (float)range + 0.5f);
+	lit = lit < 0 ? 0 : lit > r->nseg ? r->nseg : lit;
+	const int red_from = (int)((max_rpm - 1500.0f) * (float)r->nseg / (float)range);
+	for (int i = 0; i < r->nseg; i++) {
+		/* shift light: the whole bar flashes red at 5 Hz */
+		const uint8_t st = shift && FLASH_FAST ? 2 : i < lit ? (i >= red_from ? 2 : 1) : 0;
+		if (st != r->seg_state[i]) {
+			r->seg_state[i] = st;
+			lv_obj_set_style_bg_color(r->seg[i], st == 2 ? C_RACE_RED : st == 1 ? C_RACE_FILL : C_RACE_UNLIT, 0);
+		}
+	}
+	if (r->ndots) {
+		/* 12 lights over the last 2000 rpm before the limiter: 4 green, 4 amber, 4 red */
+		int dl = (int)((rpm - (max_rpm - 2000.0f)) / (2000.0f / (float)r->ndots));
+		dl = dl < 0 ? 0 : dl > r->ndots ? r->ndots : dl;
+		if (shift) dl = FLASH_FAST ? r->ndots : 0;
+		const int key = dl | (shift ? 0x100 : 0);
+		if (key != r->dot_key) {
+			r->dot_key = (int16_t)key;
+			for (int i = 0; i < r->ndots; i++) {
+				const lv_color_t on = shift ? C_RPM_SHIFT : i < 4 ? HEX(0x1D9E75) : i < 8 ? HEX(0xEFB427) : C_RPM_SHIFT;
+				lv_obj_set_style_bg_color(r->dots[i], i < dl ? on : HEX(0x1A1A1A), 0);
+			}
+		}
+	}
+	if (r->digits) {
+		char buf[16];
+		if (slow || !r->digits->text[0]) {
+			fmt_value(buf, sizeof(buf), "%.0f", isnan(e->rpm) ? NAN : roundf(e->rpm / 10) * 10);
+		} else {
+			snprintf(buf, sizeof(buf), "%s", r->digits->text);
+		}
+		slant_set(r->digits, buf, shift && FLASH_FAST ? 0xE0281E : 0xF2F2F2);
+	}
+	if (r->speed && slow) {
+		char buf[16];
+		fmt_value(buf, sizeof(buf), "%.0f", e->speed_kph);
+		set_text(r->speed, buf);
+	}
+}
+
+/*
  * Rev counter tile, sized from its grid span (gw x gh cells), not from pixels: a 2-cell tile
  * with the 48 px font overlapped its "tr/min limite" text (photo 2026-12-04).
  */
 static void build_rpm(lv_obj_t* parent, item_view_t* v, int w, int h, int gw, int gh) {
+	if (race_on() && build_rpm_race(parent, v, w, h, gw, gh)) return;
 	const lv_font_t* font = gh >= 2 ? &lv_font_montserrat_48
 		: gw >= 4 ? &lv_font_montserrat_48
 		: gw == 3 ? (BIG_CELLS ? &lv_font_montserrat_48 : &lv_font_montserrat_36)
@@ -1024,6 +1300,24 @@ static void build_rpm(lv_obj_t* parent, item_view_t* v, int w, int h, int gw, in
 }
 
 static void build_gear(lv_obj_t* parent, item_view_t* v, int w, int h) {
+	if (race_on()) { /* a big slanted gear in a grey square; the speed goes with the rev counter */
+		v->root = box(parent, C_RACE_BOX, 0);
+		lv_obj_set_size(v->root, w, h);
+		/* slanted, and scaled up on a big tile (80 px is the largest font) */
+		const lv_font_t* gf = h >= 110 ? &font_sharetech_80 : &font_sharetech_56;
+		const float sc = h >= 150 ? (float)(h - 16) / (float)lv_font_get_line_height(gf) : 1.0f;
+		v->slant = slant_create(v->root, gf, 1, sc, w, h, 0x2C2C2C);
+		if (v->slant) {
+			lv_obj_center(v->slant->canvas);
+			slant_set(v->slant, "N", 0xF2F2F2);
+		}
+		v->gear = label(v->root, gf, C_RACE_TEXT, "N"); /* holds the text; shown only without memory */
+		lv_obj_center(v->gear);
+		if (v->slant) lv_obj_add_flag(v->gear, LV_OBJ_FLAG_HIDDEN);
+		v->speed = label(v->root, &font_sharetech_16, C_RACE_DIM, "");
+		lv_obj_add_flag(v->speed, LV_OBJ_FLAG_HIDDEN);
+		return;
+	}
 	v->root = box(parent, C_TILE, TILE_RADIUS);
 	lv_obj_set_size(v->root, w, h);
 	v->gear = label(v->root, &lv_font_montserrat_48, C_TEXT, "N");
@@ -1343,7 +1637,9 @@ static void rebuild_grid(int p) {
 			if (it->label[0]) {
 				lv_label_set_text(v->tile.title, it->label);
 			}
-			if (dark_on()) {
+			if (race_on()) {
+				tile_race_layout(&v->tile, w, h);
+			} else if (dark_on()) {
 				tile_dark_layout(&v->tile, BIG_CELLS || it->h >= 2);
 			}
 			v->root = v->tile.box;
@@ -1419,6 +1715,10 @@ static const char* gear_text(int8_t gear) {
 }
 
 static void update_rpm(item_view_t* v, bool slow) {
+	if (v->race) {
+		update_rpm_race(v, slow);
+		return;
+	}
 	const klm_ecu_state_t* e = &s_snap.ecu;
 	const float rpm = isnan(e->rpm) ? 0 : e->rpm;
 	const float max_rpm = (isnan(e->rev_limit_rpm) || e->rev_limit_rpm < 1000) ? 8000 : e->rev_limit_rpm;
@@ -1470,6 +1770,7 @@ static void update_grid(int p, bool slow) {
 		case ITEM_GEAR: {
 			char buf[16];
 			set_text(v->gear, gear_text(e->gear));
+			if (v->slant) slant_set(v->slant, gear_text(e->gear), 0xF2F2F2);
 			fmt_value(buf, sizeof(buf), "%.0f", e->speed_kph);
 			set_text(v->speed, buf);
 			break;

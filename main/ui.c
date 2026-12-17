@@ -60,6 +60,14 @@
 /* dark style (STYLE_DARK): the epicEFI dash look, grey tiles without category colours */
 #define C_DARK_TILE HEX(0x2B2B2B)
 #define C_DARK_TITLE HEX(0xBEBEBE)
+/* race style (STYLE_RACE) */
+#define C_RACE_BOX HEX(0x2C2C2C)   /* value box, unfilled part */
+#define C_RACE_FILL HEX(0xE39A2B)  /* value box fill, lit rev segments */
+#define C_RACE_UNLIT HEX(0xCDCDCD) /* rev segments above the rpm */
+#define C_RACE_LINE HEX(0x9A9A9A)  /* brackets, base line */
+#define C_RACE_TEXT HEX(0xF2F2F2)
+#define C_RACE_DIM HEX(0xC8C8C8)
+#define C_RACE_RED HEX(0xE0281E)
 /*
  * Analog themes (STYLE_CLASSIC and after): the same dials and tiles, painted with one palette.
  * Colours are 0xRRGGBB. A new theme is one more line here, one STYLE_* and its name in settings_style_name().
@@ -95,7 +103,7 @@ static const theme_t THEMES[] = {
 	/* STYLE_CUP */     { 0x050505, true, 0x8E8E8E, 0xCFC9BC, 0x161616, false, 0xFF3B1F, 0xA9A49A, 0xD8201A, 0xF4F4F4,
 	                      0x101010, 0xA0A0A0, 0x080808, 0x3A3A3A, 0xFF3B1F, 0xEDEDED, true },
 };
-_Static_assert(sizeof(THEMES) / sizeof(THEMES[0]) == STYLE_LAST - STYLE_CLASSIC + 1, "one theme per analog style");
+_Static_assert(sizeof(THEMES) / sizeof(THEMES[0]) == STYLE_CLASSIC_LAST - STYLE_CLASSIC + 1, "one theme per analog style");
 
 /* Share Tech (SIL OFL 1.1, fonts/OFL-ShareTech.txt): 56 and 80 hold digits and - + . , : N R only */
 LV_FONT_DECLARE(font_sharetech_16);
@@ -242,7 +250,12 @@ static bool relief_on(void) {
 
 /* an analog theme: classic dials and framed tiles, palette from theme() */
 static bool classic_on(void) {
-	return settings()->flat_style >= STYLE_CLASSIC && settings()->flat_style <= STYLE_LAST;
+	return settings()->flat_style >= STYLE_CLASSIC && settings()->flat_style <= STYLE_CLASSIC_LAST;
+}
+
+/* race display (STYLE_RACE): segment rev bar, value boxes with their scale; dials as the dark style */
+static bool race_on(void) {
+	return settings()->flat_style == STYLE_RACE;
 }
 
 static const theme_t* theme(void) {
@@ -251,7 +264,7 @@ static const theme_t* theme(void) {
 
 /* dark tile layout: the dark style and the classic one (which only adds silver frames and analog dials) */
 static bool dark_on(void) {
-	return settings()->flat_style == STYLE_DARK || classic_on();
+	return settings()->flat_style == STYLE_DARK || classic_on() || race_on();
 }
 
 static const char* style_name(void) {
@@ -377,6 +390,7 @@ typedef struct {
 	lv_obj_t* value;
 	lv_obj_t* unit;
 	lv_obj_t* bar;
+	lv_obj_t *lo, *hi; /* race layout only: the scale ends above the box */
 	uint8_t channel;
 	float alarm_lo, alarm_hi;
 	uint32_t bg_cache, border_cache, title_cache, value_cache;
@@ -466,6 +480,14 @@ static void tile_update(tile_t* t, bool hide_if_absent) {
 	const float frac = isnan(v) ? 0 : (v - c->min) / (c->max - c->min);
 	lv_bar_set_value(t->bar, (int32_t)(fminf(fmaxf(frac, 0), 1) * 100), LV_ANIM_OFF);
 
+	if (t->lo) { /* race layout: the box fills with the value, all red in alarm (flashing) */
+		const bool al = tile_alarm(t, vb);
+		set_bg(t->bar, &t->bg_cache, al && !FLASH_SLOW ? C_RACE_RED : C_RACE_BOX, LV_PART_MAIN);
+		set_bg(t->bar, &t->border_cache, al ? C_RACE_RED : C_RACE_FILL, LV_PART_INDICATOR);
+		set_fg(t->title, &t->title_cache, al ? C_ALARM_FG : C_RACE_DIM);
+		set_fg(t->value, &t->value_cache, isnan(v) || !s_snap.ecu_link_ok ? C_SUBTLE : C_RACE_TEXT);
+		return;
+	}
 	const bool alarm = tile_alarm(t, vb);
 	/* An alarm tile flashes: solid red, then outlined, at 2.5 Hz. */
 	const bool flash = alarm && FLASH_SLOW;
@@ -503,6 +525,73 @@ static void tile_dark_layout(tile_t* t, bool big) {
 	lv_obj_align(t->title, LV_ALIGN_TOP_MID, 0, 0);
 	lv_obj_align(t->value, LV_ALIGN_CENTER, 0, big ? 12 : 9);
 	lv_obj_set_style_pad_left(t->box, 8, 0);
+}
+
+/* A bracket: thin lines on the left, right and bottom ("|___|"), as on race displays. */
+static lv_obj_t* race_bracket(lv_obj_t* parent, int x, int y, int w, int h) {
+	lv_obj_t* b = box(parent, C_BG, 0);
+	lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_border_width(b, 2, 0);
+	lv_obj_set_style_border_color(b, C_RACE_LINE, 0);
+	lv_obj_set_style_border_side(b, LV_BORDER_SIDE_LEFT | LV_BORDER_SIDE_RIGHT | LV_BORDER_SIDE_BOTTOM, 0);
+	lv_obj_set_size(b, w, h);
+	lv_obj_set_pos(b, x, y);
+	lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
+	return b;
+}
+
+/*
+ * Race style: the scale on top (min, unit, max) over a bracket, the value in a grey box that fills
+ * from the left with the value (the level bar, full height), the name in a bracket below.
+ * `w` x `h` is the tile's outer size. Call after tile_bind() and after a custom title is set.
+ */
+static void tile_race_layout(tile_t* t, int w, int h) {
+	const channel_t* c = channel_get(t->channel);
+	const bool big = h >= 120;
+	const lv_font_t* sf = big ? &font_sharetech_22 : &font_sharetech_16;
+	const int lh = lv_font_get_line_height(sf), pad = 2, cw = w - 2 * pad, ch = h - 2 * pad;
+	lv_obj_set_style_bg_color(t->box, C_BG, 0);
+	lv_obj_set_style_border_width(t->box, 0, 0);
+	lv_obj_set_style_radius(t->box, 0, 0);
+	lv_obj_set_style_pad_all(t->box, pad, 0);
+	char buf[16];
+	t->lo = label(t->box, sf, C_RACE_DIM, "");
+	fmt_value(buf, sizeof(buf), c->fmt, c->min);
+	lv_label_set_text(t->lo, buf);
+	lv_obj_align(t->lo, LV_ALIGN_TOP_LEFT, 6, -2);
+	t->hi = label(t->box, sf, C_RACE_DIM, "");
+	fmt_value(buf, sizeof(buf), c->fmt, c->max);
+	lv_label_set_text(t->hi, buf);
+	lv_obj_align(t->hi, LV_ALIGN_TOP_RIGHT, -6, -2);
+	if (strcmp(lv_label_get_text(t->unit), "C") == 0) lv_label_set_text(t->unit, "\xC2\xB0" "C");
+	lv_obj_set_style_text_font(t->unit, sf, 0);
+	lv_obj_set_style_text_color(t->unit, C_RACE_DIM, 0);
+	lv_obj_align(t->unit, LV_ALIGN_TOP_MID, 0, 2);
+	race_bracket(t->box, 0, lh - 2, cw, 6);
+	const int by = lh + 7, bh = ch - by - lh - 2;
+	lv_obj_remove_flag(t->bar, LV_OBJ_FLAG_HIDDEN);
+	lv_obj_set_size(t->bar, cw - 12, bh);
+	lv_obj_align(t->bar, LV_ALIGN_TOP_MID, 0, by);
+	lv_obj_set_style_radius(t->bar, 0, LV_PART_MAIN);
+	lv_obj_set_style_radius(t->bar, 0, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_opa(t->bar, LV_OPA_COVER, LV_PART_MAIN);
+	lv_obj_set_style_bg_opa(t->bar, LV_OPA_COVER, LV_PART_INDICATOR);
+	const lv_font_t* vf = bh >= 64 ? &font_sharetech_56 : bh >= 44 ? &font_sharetech_40 : &font_sharetech_30;
+	lv_obj_set_style_text_font(t->value, vf, 0);
+	lv_obj_align(t->value, LV_ALIGN_TOP_MID, 0, by + (bh - lv_font_get_line_height(vf)) / 2 + 1);
+	lv_obj_move_foreground(t->value);
+	race_bracket(t->box, 0, ch - lh / 2 - 9, cw, 9);
+	lv_obj_set_style_text_font(t->title, sf, 0);
+	lv_obj_set_style_bg_color(t->title, C_BG, 0);
+	lv_obj_set_style_bg_opa(t->title, LV_OPA_COVER, 0);
+	lv_obj_set_style_pad_hor(t->title, 5, 0);
+	lv_point_t ts;
+	lv_text_get_size(&ts, lv_label_get_text(t->title), sf, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+	lv_label_set_long_mode(t->title, LV_LABEL_LONG_DOT);
+	lv_obj_set_size(t->title, (ts.x + 10 < cw - 24 ? ts.x + 10 : cw - 24), lh); /* width: text + padding */
+	lv_obj_set_style_text_align(t->title, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_align(t->title, LV_ALIGN_BOTTOM_MID, 0, 0);
+	lv_obj_move_foreground(t->title);
 }
 
 /* ------------------------------------------------------------------ status bar + pages */
