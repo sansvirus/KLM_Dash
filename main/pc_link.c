@@ -129,6 +129,9 @@ void pc_link_start(void) {
 		ESP_ERROR_CHECK(uart_driver_install(PCL_UART, 2048, 0, 0, NULL, 0));
 	}
 	uart_vfs_dev_use_driver(PCL_UART);
-	xTaskCreate(pc_link_task, "pc_link", 6 * 1024, NULL, 3, NULL);
+	/* 16 KB like the LVGL task: a "settings" request rebuilds every page in this task (pf_apply ->
+	   ui_replace_settings -> rebuild_all_grids), analog dials painted included. With 6 KB the screen
+	   restarted on every dashboard sent from KLM Studio (report 2026-12-18, Waveshare S3). */
+	xTaskCreate(pc_link_task, "pc_link", 16 * 1024, NULL, 3, NULL);
 	ESP_LOGI(TAG, "KLM Studio link on UART%d (proto %d)", PCL_UART, PCL_PROTO_VERSION);
 }
